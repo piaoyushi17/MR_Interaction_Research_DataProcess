@@ -8,11 +8,11 @@
 
 1. 双击运行 `运行分析.bat` 文件（或在IDE中直接运行 `analyze_panel_duration.py`）
 2. 等待分析完成，会自动弹出可视化图表窗口
-3. 在 `output/` 文件夹中查看生成的结果：
-   - `panel_duration_results.csv` - 数据表格（包含平均值和标准差）
-   - `panel_duration_analysis.png` - 可视化图表
+3. 在 `output/` 文件夹中查看生成的结果（文件名带时间戳）：
+   - `panel_duration_results_YYYYMMDD_HHMMSS.csv` - 数据表格
+   - `panel_duration_analysis_YYYYMMDD_HHMMSS.png` - 可视化图表
 
-就这么简单！脚本会自动分析 `E:\ExperimentData\DataLogger` 中的所有数据，所有输出文件都保存在 `output/` 文件夹中。
+就这么简单！脚本会自动分析 `E:\ExperimentData\DataLogger` 中的所有数据，每次运行都会生成新的带时间戳的文件，保存在 `output/` 文件夹中。
 
 ## 环境设置（可选）
 
@@ -76,22 +76,29 @@ DataProcess/
 ├── .gitignore                # Git忽略文件配置
 ├── README.md                 # 项目说明文档
 └── output/                   # 输出文件夹（自动创建）
-    ├── panel_duration_results.csv      # 分析结果表格
-    └── panel_duration_analysis.png     # 可视化图表
+    ├── panel_duration_results_YYYYMMDD_HHMMSS.csv   # 分析结果表格（带时间戳）
+    └── panel_duration_analysis_YYYYMMDD_HHMMSS.png  # 可视化图表（带时间戳）
 ```
 
 ## 输出结果
 
-运行分析后会在 `output/` 文件夹中生成：
+运行分析后会在 `output/` 文件夹中生成带时间戳的文件：
 
-**1. panel_duration_results.csv**
+**1. panel_duration_results_YYYYMMDD_HHMMSS.csv**
+- 文件名格式示例：`panel_duration_results_20251225_170641.csv`
 - 列名：Condition, File_Count, Avg_PanelDuration, Std_Dev
 - 包含每个条件的统计信息（平均值、标准差、文件数量）
 
-**2. panel_duration_analysis.png**
+**2. panel_duration_analysis_YYYYMMDD_HHMMSS.png**
+- 文件名格式示例：`panel_duration_analysis_20251225_170641.png`
 - 左图：柱状图显示各条件平均PanelDuration
 - 右图：箱线图显示数据分布和离散程度
 - 高清300 DPI，适合用于论文或报告
+
+**时间戳说明**：
+- 每次运行都会生成新文件，不会覆盖之前的结果
+- 时间戳格式：年月日_时分秒（例如：20251225_170641 表示 2025年12月25日 17:06:41）
+- 方便追溯和对比不同时间的分析结果
 
 ## 许可证
 

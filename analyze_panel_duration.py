@@ -12,6 +12,7 @@ import re
 from collections import defaultdict
 import matplotlib.pyplot as plt
 import seaborn as sns
+from datetime import datetime
 
 # 设置样式（使用默认英文字体）
 sns.set_style("whitegrid")
@@ -29,7 +30,7 @@ def extract_condition_from_filename(filename):
     return None
 
 
-def create_visualization(results_df, condition_data, output_dir):
+def create_visualization(results_df, condition_data, output_dir, timestamp):
     """
     创建数据可视化图表
 
@@ -37,6 +38,7 @@ def create_visualization(results_df, condition_data, output_dir):
         results_df: 汇总结果DataFrame
         condition_data: 原始数据字典 {condition: [values]}
         output_dir: 输出文件夹路径
+        timestamp: 时间戳字符串
     """
     # 创建一个更大的图表
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6))
@@ -84,8 +86,9 @@ def create_visualization(results_df, condition_data, output_dir):
 
     plt.tight_layout()
 
-    # 保存图表到输出文件夹
-    output_image = os.path.join(output_dir, "panel_duration_analysis.png")
+    # 保存图表到输出文件夹（带时间戳）
+    png_filename = f"panel_duration_analysis_{timestamp}.png"
+    output_image = os.path.join(output_dir, png_filename)
     plt.savefig(output_image, dpi=300, bbox_inches='tight', facecolor='white')
     print(f"Chart saved to: {output_image}")
 
@@ -98,6 +101,9 @@ def create_visualization(results_df, condition_data, output_dir):
 def analyze_data():
     """分析数据的主函数"""
 
+    # 生成时间戳
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
     # 数据文件夹路径
     data_root = r"E:\ExperimentData\DataLogger"
 
@@ -106,6 +112,8 @@ def analyze_data():
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
         print(f"Created output directory: {output_dir}")
+
+    print(f"Analysis timestamp: {timestamp}")
 
     # 检查文件夹是否存在
     if not os.path.exists(data_root):
@@ -192,8 +200,9 @@ def analyze_data():
         print(f"  Average PanelDuration: {overall_avg:.4f}s")
         print(f"  Standard deviation: {std_dev:.4f}s")
 
-    # 保存结果到CSV（在输出文件夹中）
-    output_file = os.path.join(output_dir, "panel_duration_results.csv")
+    # 保存结果到CSV（在输出文件夹中，带时间戳）
+    csv_filename = f"panel_duration_results_{timestamp}.csv"
+    output_file = os.path.join(output_dir, csv_filename)
     results_df = pd.DataFrame(results)
     results_df.to_csv(output_file, index=False, encoding='utf-8-sig')
 
@@ -203,7 +212,7 @@ def analyze_data():
 
     # 创建可视化图表
     print("\nGenerating visualization charts...")
-    create_visualization(results_df, condition_data, output_dir)
+    create_visualization(results_df, condition_data, output_dir, timestamp)
 
 
 if __name__ == "__main__":
