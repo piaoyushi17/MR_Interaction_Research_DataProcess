@@ -1,21 +1,24 @@
 # DataProcess - CSV数据分析工具
 
-这个项目用于分析CSV格式的数据文件。
+这个项目用于分析实验数据CSV文件。
 
-## 环境设置
+## 快速开始（最简单的方法）
 
-### 1. 创建虚拟环境（推荐）
+**分析PanelDuration数据：**
 
-```bash
-# 创建虚拟环境
-python -m venv venv
+1. 双击运行 `运行分析.bat` 文件
+2. 等待分析完成
+3. 查看生成的 `panel_duration_results.csv` 结果文件
 
-# 激活虚拟环境
-# Windows:
-venv\Scripts\activate
-# Linux/Mac:
-source venv/bin/activate
-```
+就这么简单！脚本会自动分析 `E:\ExperimentData\DataLogger` 中的所有数据。
+
+## 环境设置（可选）
+
+如果批处理文件无法运行，可能需要手动安装Python环境：
+
+### 1. 安装Python
+
+访问 https://www.python.org/downloads/ 下载并安装Python
 
 ### 2. 安装依赖
 
@@ -25,20 +28,31 @@ pip install -r requirements.txt
 
 ## 使用方法
 
-### 基本用法
+### 方法1: 一键运行（推荐）
+
+双击 `运行分析.bat` 文件即可自动分析数据
+
+### 方法2: 命令行运行
+
+```bash
+python analyze_panel_duration.py
+```
+
+### 方法3: 通用CSV分析
 
 ```bash
 python analyze_csv.py <你的csv文件路径>
 ```
 
-### 示例
-
-```bash
-python analyze_csv.py data.csv
-```
-
 ## 功能特性
 
+### PanelDuration分析（analyze_panel_duration.py）
+- 自动读取P01、P02、P03文件夹中的所有CSV文件
+- 提取每个文件的C条件（C1, C2, C3等）
+- 计算相同C条件下的PanelDuration平均值
+- 生成汇总结果CSV文件
+
+### 通用CSV分析（analyze_csv.py）
 - 显示数据基本信息（行数、列数、数据类型）
 - 数据统计摘要
 - 缺失值检测
@@ -48,18 +62,18 @@ python analyze_csv.py data.csv
 
 ```
 DataProcess/
-├── analyze_csv.py      # CSV分析脚本
-├── requirements.txt    # Python依赖包
-├── .gitignore         # Git忽略文件配置
-└── README.md          # 项目说明文档
+├── analyze_panel_duration.py  # PanelDuration分析脚本（主要使用）
+├── 运行分析.bat               # 一键运行批处理文件
+├── analyze_csv.py             # 通用CSV分析脚本
+├── requirements.txt           # Python依赖包
+├── .gitignore                # Git忽略文件配置
+└── README.md                 # 项目说明文档
 ```
 
-## 开发计划
+## 输出结果
 
-- [ ] 添加数据可视化功能
-- [ ] 支持多种数据格式（Excel, JSON等）
-- [ ] 添加数据清洗功能
-- [ ] 生成分析报告
+运行分析后会生成：
+- `panel_duration_results.csv` - 包含每个C条件的PanelDuration平均值
 
 ## 许可证
 

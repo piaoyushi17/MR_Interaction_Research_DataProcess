@@ -32,6 +32,7 @@ ENV/
 *.swp
 *.swo
 *~
+.claude/
 
 # Jupyter Notebook
 .ipynb_checkpoints
@@ -43,6 +44,7 @@ ENV/
 # Output files
 *.log
 *.out
+panel_duration_results.csv
 
 # OS
 .DS_Store
