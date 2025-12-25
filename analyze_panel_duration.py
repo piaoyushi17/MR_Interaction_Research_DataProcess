@@ -13,9 +13,7 @@ from collections import defaultdict
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-# 设置中文字体和样式
-plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei']  # 用来正常显示中文标签
-plt.rcParams['axes.unicode_minus'] = False  # 用来正常显示负号
+# 设置样式（使用默认英文字体）
 sns.set_style("whitegrid")
 sns.set_palette("husl")
 
@@ -31,54 +29,65 @@ def extract_condition_from_filename(filename):
     return None
 
 
-def create_visualization(results_df):
+def create_visualization(results_df, condition_data, output_dir):
     """
     创建数据可视化图表
+
+    Args:
+        results_df: 汇总结果DataFrame
+        condition_data: 原始数据字典 {condition: [values]}
+        output_dir: 输出文件夹路径
     """
     # 创建一个更大的图表
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6))
 
     # 图1: 柱状图 - PanelDuration平均值
     colors = sns.color_palette("husl", len(results_df))
-    bars = ax1.bar(results_df['条件'], results_df['PanelDuration平均值'],
+    bars = ax1.bar(results_df['Condition'], results_df['Avg_PanelDuration'],
                    color=colors, alpha=0.8, edgecolor='black', linewidth=1.5)
 
     # 在柱子上显示数值
-    for i, (bar, value) in enumerate(zip(bars, results_df['PanelDuration平均值'])):
+    for i, (bar, value) in enumerate(zip(bars, results_df['Avg_PanelDuration'])):
         height = bar.get_height()
         ax1.text(bar.get_x() + bar.get_width()/2., height,
-                f'{value:.4f}',
+                f'{value:.3f}s',
                 ha='center', va='bottom', fontsize=12, fontweight='bold')
 
-    ax1.set_xlabel('实验条件', fontsize=14, fontweight='bold')
-    ax1.set_ylabel('PanelDuration 平均值 (秒)', fontsize=14, fontweight='bold')
-    ax1.set_title('各条件下的 PanelDuration 平均值对比', fontsize=16, fontweight='bold', pad=20)
+    ax1.set_xlabel('Condition', fontsize=14, fontweight='bold')
+    ax1.set_ylabel('Average PanelDuration (seconds)', fontsize=14, fontweight='bold')
+    ax1.set_title('Average PanelDuration by Condition', fontsize=16, fontweight='bold', pad=20)
     ax1.grid(axis='y', alpha=0.3, linestyle='--')
     ax1.set_axisbelow(True)
 
-    # 图2: 文件数量柱状图
-    bars2 = ax2.bar(results_df['条件'], results_df['文件数量'],
-                    color=colors, alpha=0.8, edgecolor='black', linewidth=1.5)
+    # 图2: 箱线图 - 显示数据分布
+    # 准备箱线图数据
+    sorted_conditions = sorted(condition_data.keys(), key=lambda x: int(x[1:]))
+    box_data = [condition_data[cond] for cond in sorted_conditions]
 
-    # 在柱子上显示数值
-    for bar, value in zip(bars2, results_df['文件数量']):
-        height = bar.get_height()
-        ax2.text(bar.get_x() + bar.get_width()/2., height,
-                f'{int(value)}',
-                ha='center', va='bottom', fontsize=12, fontweight='bold')
+    bp = ax2.boxplot(box_data, tick_labels=sorted_conditions, patch_artist=True,
+                     widths=0.6, showfliers=True,
+                     boxprops=dict(linewidth=1.5),
+                     whiskerprops=dict(linewidth=1.5),
+                     capprops=dict(linewidth=1.5),
+                     medianprops=dict(linewidth=2, color='darkred'))
 
-    ax2.set_xlabel('实验条件', fontsize=14, fontweight='bold')
-    ax2.set_ylabel('文件数量', fontsize=14, fontweight='bold')
-    ax2.set_title('各条件的样本数量', fontsize=16, fontweight='bold', pad=20)
+    # 给每个箱子上色
+    for patch, color in zip(bp['boxes'], colors):
+        patch.set_facecolor(color)
+        patch.set_alpha(0.7)
+
+    ax2.set_xlabel('Condition', fontsize=14, fontweight='bold')
+    ax2.set_ylabel('PanelDuration (seconds)', fontsize=14, fontweight='bold')
+    ax2.set_title('PanelDuration Distribution by Condition', fontsize=16, fontweight='bold', pad=20)
     ax2.grid(axis='y', alpha=0.3, linestyle='--')
     ax2.set_axisbelow(True)
 
     plt.tight_layout()
 
-    # 保存图表
-    output_image = "panel_duration_analysis.png"
+    # 保存图表到输出文件夹
+    output_image = os.path.join(output_dir, "panel_duration_analysis.png")
     plt.savefig(output_image, dpi=300, bbox_inches='tight', facecolor='white')
-    print(f"图表已保存到: {output_image}")
+    print(f"Chart saved to: {output_image}")
 
     # 显示图表
     plt.show()
@@ -92,9 +101,15 @@ def analyze_data():
     # 数据文件夹路径
     data_root = r"E:\ExperimentData\DataLogger"
 
+    # 创建输出文件夹
+    output_dir = "output"
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+        print(f"Created output directory: {output_dir}")
+
     # 检查文件夹是否存在
     if not os.path.exists(data_root):
-        print(f"错误: 找不到数据文件夹 {data_root}")
+        print(f"Error: Data folder not found: {data_root}")
         return
 
     # 存储每个条件的所有PanelDuration值
@@ -103,22 +118,22 @@ def analyze_data():
     # 遍历P01, P02, P03文件夹
     participant_folders = ["P01", "P02", "P03"]
 
-    print("开始分析数据...")
+    print("Starting data analysis...")
     print("=" * 60)
 
     for participant in participant_folders:
         participant_path = os.path.join(data_root, participant)
 
         if not os.path.exists(participant_path):
-            print(f"警告: 找不到文件夹 {participant}")
+            print(f"Warning: Folder not found: {participant}")
             continue
 
-        print(f"\n正在处理 {participant}...")
+        print(f"\nProcessing {participant}...")
 
         # 获取所有CSV文件
         csv_files = [f for f in os.listdir(participant_path) if f.endswith('.csv')]
 
-        print(f"  找到 {len(csv_files)} 个CSV文件")
+        print(f"  Found {len(csv_files)} CSV files")
 
         # 处理每个CSV文件
         for csv_file in csv_files:
@@ -126,7 +141,7 @@ def analyze_data():
             condition = extract_condition_from_filename(csv_file)
 
             if condition is None:
-                print(f"  警告: 无法从文件名提取条件: {csv_file}")
+                print(f"  Warning: Cannot extract condition from filename: {csv_file}")
                 continue
 
             # 读取CSV文件
@@ -136,25 +151,25 @@ def analyze_data():
 
                 # 检查是否有PanelDuration列
                 if 'PanelDuration' not in df.columns:
-                    print(f"  警告: {csv_file} 中没有找到 PanelDuration 列")
+                    print(f"  Warning: PanelDuration column not found in {csv_file}")
                     continue
 
                 # 计算该文件的PanelDuration平均值
                 avg_duration = df['PanelDuration'].mean()
                 condition_data[condition].append(avg_duration)
 
-                print(f"  {csv_file}: 条件={condition}, 平均PanelDuration={avg_duration:.3f}")
+                print(f"  {csv_file}: Condition={condition}, Avg PanelDuration={avg_duration:.3f}s")
 
             except Exception as e:
-                print(f"  错误: 读取 {csv_file} 时出错: {e}")
+                print(f"  Error: Failed to read {csv_file}: {e}")
 
     # 计算每个条件的总平均值
     print("\n" + "=" * 60)
-    print("分析结果: 每个C条件下的PanelDuration平均值")
+    print("Analysis Results: Average PanelDuration by Condition")
     print("=" * 60)
 
     if not condition_data:
-        print("没有找到任何数据")
+        print("No data found")
         return
 
     # 按条件编号排序
@@ -165,27 +180,30 @@ def analyze_data():
     for condition in sorted_conditions:
         values = condition_data[condition]
         overall_avg = sum(values) / len(values)
+        std_dev = pd.Series(values).std()
         results.append({
-            '条件': condition,
-            '文件数量': len(values),
-            'PanelDuration平均值': overall_avg
+            'Condition': condition,
+            'File_Count': len(values),
+            'Avg_PanelDuration': overall_avg,
+            'Std_Dev': std_dev
         })
         print(f"\n{condition}:")
-        print(f"  文件数量: {len(values)}")
-        print(f"  PanelDuration平均值: {overall_avg:.4f}")
+        print(f"  File count: {len(values)}")
+        print(f"  Average PanelDuration: {overall_avg:.4f}s")
+        print(f"  Standard deviation: {std_dev:.4f}s")
 
-    # 保存结果到CSV
-    output_file = "panel_duration_results.csv"
+    # 保存结果到CSV（在输出文件夹中）
+    output_file = os.path.join(output_dir, "panel_duration_results.csv")
     results_df = pd.DataFrame(results)
     results_df.to_csv(output_file, index=False, encoding='utf-8-sig')
 
     print("\n" + "=" * 60)
-    print(f"结果已保存到: {output_file}")
+    print(f"Results saved to: {output_file}")
     print("=" * 60)
 
     # 创建可视化图表
-    print("\n正在生成可视化图表...")
-    create_visualization(results_df)
+    print("\nGenerating visualization charts...")
+    create_visualization(results_df, condition_data, output_dir)
 
 
 if __name__ == "__main__":

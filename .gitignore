@@ -44,8 +44,7 @@ ENV/
 # Output files
 *.log
 *.out
-panel_duration_results.csv
-panel_duration_analysis.png
+output/
 
 # OS
 .DS_Store
