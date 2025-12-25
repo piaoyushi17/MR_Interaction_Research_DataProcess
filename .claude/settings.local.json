@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git add:*)",
+      "Bash(git commit -m \"$\\(cat <<''EOF''\nInitial commit: Setup Python CSV analysis project\n\n- Initialize Git repository\n- Add .gitignore for Python project\n- Add requirements.txt with data analysis dependencies \\(pandas, numpy, matplotlib, seaborn\\)\n- Create analyze_csv.py script with basic CSV analysis features\n- Add README.md with project documentation and usage instructions\n\n🤖 Generated with [Claude Code]\\(https://claude.com/claude-code\\)\n\nCo-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>\nEOF\n\\)\")"
+    ]
+  }
+}
