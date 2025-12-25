@@ -225,5 +225,4 @@ def analyze_data():
 
 if __name__ == "__main__":
     analyze_data()
-    print("\n分析完成！按任意键退出...")
-    input()
+    print("\nAnalysis completed!")
