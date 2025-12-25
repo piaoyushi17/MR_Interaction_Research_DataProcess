@@ -123,10 +123,18 @@ def analyze_data():
     # 存储每个条件的所有PanelDuration值
     condition_data = defaultdict(list)
 
-    # 遍历P01, P02, P03文件夹
-    participant_folders = ["P01", "P02", "P03"]
+    # 自动检测所有P开头的参与者文件夹（如P01, P02, P03, P04等）
+    all_folders = os.listdir(data_root)
+    participant_folders = sorted([f for f in all_folders
+                                  if os.path.isdir(os.path.join(data_root, f))
+                                  and re.match(r'^P\d+$', f)])
+
+    if not participant_folders:
+        print("Error: No participant folders (P01, P02, etc.) found in data directory")
+        return
 
     print("Starting data analysis...")
+    print(f"Found participant folders: {', '.join(participant_folders)}")
     print("=" * 60)
 
     for participant in participant_folders:
