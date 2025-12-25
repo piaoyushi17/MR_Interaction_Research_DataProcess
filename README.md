@@ -6,9 +6,11 @@
 
 **分析PanelDuration数据：**
 
-1. 双击运行 `运行分析.bat` 文件
-2. 等待分析完成
-3. 查看生成的 `panel_duration_results.csv` 结果文件
+1. 双击运行 `运行分析.bat` 文件（或在IDE中直接运行 `analyze_panel_duration.py`）
+2. 等待分析完成，会自动弹出可视化图表窗口
+3. 查看生成的结果：
+   - `panel_duration_results.csv` - 数据表格
+   - `panel_duration_analysis.png` - 可视化图表
 
 就这么简单！脚本会自动分析 `E:\ExperimentData\DataLogger` 中的所有数据。
 
@@ -51,6 +53,10 @@ python analyze_csv.py <你的csv文件路径>
 - 提取每个文件的C条件（C1, C2, C3等）
 - 计算相同C条件下的PanelDuration平均值
 - 生成汇总结果CSV文件
+- **生成精美的可视化图表**，包括：
+  - 各条件PanelDuration平均值对比柱状图
+  - 各条件样本数量统计图
+  - 自动保存为高清PNG图片
 
 ### 通用CSV分析（analyze_csv.py）
 - 显示数据基本信息（行数、列数、数据类型）
@@ -73,7 +79,8 @@ DataProcess/
 ## 输出结果
 
 运行分析后会生成：
-- `panel_duration_results.csv` - 包含每个C条件的PanelDuration平均值
+- `panel_duration_results.csv` - 包含每个C条件的PanelDuration平均值的数据表格
+- `panel_duration_analysis.png` - 可视化柱状图（高清300 DPI）
 
 ## 许可证
 

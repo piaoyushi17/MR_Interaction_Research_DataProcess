@@ -45,6 +45,7 @@ ENV/
 *.log
 *.out
 panel_duration_results.csv
+panel_duration_analysis.png
 
 # OS
 .DS_Store
