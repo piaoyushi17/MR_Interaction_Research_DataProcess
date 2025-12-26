@@ -30,7 +30,7 @@ def extract_condition_from_filename(filename):
     return None
 
 
-def create_visualization(results_df, condition_data, output_dir, timestamp):
+def create_visualization(results_df, condition_data, output_dir, file_prefix):
     """
     创建数据可视化图表
 
@@ -38,7 +38,7 @@ def create_visualization(results_df, condition_data, output_dir, timestamp):
         results_df: 汇总结果DataFrame
         condition_data: 原始数据字典 {condition: [values]}
         output_dir: 输出文件夹路径
-        timestamp: 时间戳字符串
+        file_prefix: 文件名前缀
     """
     # 创建一个更大的图表
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6))
@@ -86,11 +86,11 @@ def create_visualization(results_df, condition_data, output_dir, timestamp):
 
     plt.tight_layout()
 
-    # 保存图表到输出文件夹（带时间戳）
-    png_filename = f"panel_duration_analysis_{timestamp}.png"
+    # 保存图表到输出文件夹
+    png_filename = f"{file_prefix}.png"
     output_image = os.path.join(output_dir, png_filename)
     plt.savefig(output_image, dpi=300, bbox_inches='tight', facecolor='white')
-    print(f"Chart saved to: {output_image}")
+    print(f"PNG saved to: {output_image}")
 
     # 显示图表
     plt.show()
@@ -208,19 +208,22 @@ def analyze_data():
         print(f"  Average PanelDuration: {overall_avg:.4f}s")
         print(f"  Standard deviation: {std_dev:.4f}s")
 
-    # 保存结果到CSV（在输出文件夹中，带时间戳）
-    csv_filename = f"panel_duration_results_{timestamp}.csv"
+    # 统一文件名前缀
+    file_prefix = f"panel_duration_{timestamp}"
+
+    # 保存结果到CSV
+    csv_filename = f"{file_prefix}.csv"
     output_file = os.path.join(output_dir, csv_filename)
     results_df = pd.DataFrame(results)
     results_df.to_csv(output_file, index=False, encoding='utf-8-sig')
 
     print("\n" + "=" * 60)
-    print(f"Results saved to: {output_file}")
+    print(f"CSV saved to: {output_file}")
     print("=" * 60)
 
     # 创建可视化图表
     print("\nGenerating visualization charts...")
-    create_visualization(results_df, condition_data, output_dir, timestamp)
+    create_visualization(results_df, condition_data, output_dir, file_prefix)
 
 
 if __name__ == "__main__":
