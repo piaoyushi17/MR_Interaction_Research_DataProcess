@@ -133,6 +133,13 @@ def analyze_slider_accuracy():
     # 转换为DataFrame
     results_df = pd.DataFrame(all_results)
 
+    # 计算每个被试者的平均绝对误差（6个绝对差值的平均）
+    participant_avg = results_df.groupby('Participant')['Absolute_Error'].mean().reset_index()
+    participant_avg.columns = ['Participant', 'Mean_Absolute_Error']
+
+    # 将平均值合并到结果DataFrame
+    results_df = results_df.merge(participant_avg, on='Participant', how='left')
+
     # 保存CSV结果
     csv_filename = f"slider_accuracy_{timestamp}.csv"
     csv_path = os.path.join(output_dir, csv_filename)
@@ -160,6 +167,10 @@ def analyze_slider_accuracy():
     # 创建热力图
     print("\nGenerating heatmap visualization...")
     create_heatmap(results_df, output_dir, timestamp)
+
+    # 创建螺旋线可视化
+    print("\nGenerating spiral visualization...")
+    create_spiral_visualization(results_df, output_dir, timestamp)
 
     print("\nAnalysis completed!")
 
@@ -228,6 +239,91 @@ def create_heatmap(results_df, output_dir, timestamp):
     png_path = os.path.join(output_dir, png_filename)
     plt.savefig(png_path, dpi=300, bbox_inches='tight', facecolor='white')
     print(f"Heatmap saved to: {png_path}")
+
+    # 显示图表
+    plt.show()
+
+
+def create_spiral_visualization(results_df, output_dir, timestamp):
+    """
+    创建螺旋线可视化
+
+    Args:
+        results_df: 结果DataFrame
+        output_dir: 输出文件夹
+        timestamp: 时间戳
+    """
+    # 获取所有条件
+    conditions = sorted(results_df['Condition'].unique(), key=lambda x: int(x[1:]))
+
+    # 为每个条件准备数据
+    condition_data = {}
+    for condition in conditions:
+        # 获取该条件下的所有绝对误差，并从小到大排序
+        errors = results_df[results_df['Condition'] == condition]['Absolute_Error'].values
+        errors_sorted = np.sort(errors)
+        condition_data[condition] = errors_sorted
+
+    # 创建图形：左图=所有条件在同一圆心，右图=条件分开
+    fig = plt.figure(figsize=(16, 8))
+
+    # 颜色映射
+    colors = ['#FF6B6B', '#4ECDC4', '#45B7D1']  # 为3个条件设置不同颜色
+
+    # ===== 左图：所有条件在同一圆心 =====
+    ax_combined = fig.add_subplot(121, projection='polar')
+
+    for idx, condition in enumerate(conditions):
+        errors = condition_data[condition]
+        n_points = len(errors)
+
+        # 为每个点计算角度（均匀分布）
+        # 每个条件使用不同的起始角度偏移，避免重叠
+        angle_offset = idx * (2 * np.pi / len(conditions))
+        theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False) + angle_offset
+
+        # 半径就是绝对误差值
+        r = errors
+
+        # 绘制螺旋线
+        ax_combined.plot(theta, r, 'o-', label=condition, color=colors[idx],
+                        linewidth=2, markersize=6, alpha=0.7)
+
+    ax_combined.set_title('All Conditions - Spiral Visualization',
+                          fontsize=16, fontweight='bold', pad=20)
+    ax_combined.legend(loc='upper right', bbox_to_anchor=(1.3, 1.1), fontsize=12)
+    ax_combined.set_ylabel('Absolute Error', fontsize=12, labelpad=30)
+    ax_combined.grid(True, alpha=0.3)
+
+    # ===== 右图：条件分开，水平排列 =====
+    # 使用常规坐标系，手动创建3个极坐标子图
+    n_conditions = len(conditions)
+
+    for idx, condition in enumerate(conditions):
+        # 为每个条件创建极坐标子图
+        ax = fig.add_subplot(1, n_conditions + 1, idx + 2, projection='polar')
+
+        errors = condition_data[condition]
+        n_points = len(errors)
+
+        # 角度均匀分布
+        theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
+        r = errors
+
+        # 绘制螺旋线
+        ax.plot(theta, r, 'o-', color=colors[idx], linewidth=2, markersize=6, alpha=0.7)
+
+        ax.set_title(f'{condition}', fontsize=14, fontweight='bold', pad=15)
+        ax.set_ylabel('Absolute Error', fontsize=10, labelpad=20)
+        ax.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+
+    # 保存图表
+    png_filename = f"slider_accuracy_spiral_{timestamp}.png"
+    png_path = os.path.join(output_dir, png_filename)
+    plt.savefig(png_path, dpi=300, bbox_inches='tight', facecolor='white')
+    print(f"Spiral visualization saved to: {png_path}")
 
     # 显示图表
     plt.show()
