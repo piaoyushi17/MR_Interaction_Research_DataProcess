@@ -280,7 +280,7 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
     fig = plt.figure(figsize=(18, 6))
 
     # 颜色映射
-    colors = ['#FF6B6B', '#4ECDC4', '#45B7D1']  # 为3个条件设置不同颜色
+    colors = ['#FF6B6B', '#3498DB', '#4ECDC4']  # C1:红色, C2:深蓝色, C3:青绿色
 
     # ===== 左图：所有条件在同一圆心 =====
     ax_combined = fig.add_subplot(141, projection='polar')
@@ -289,10 +289,8 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
         errors = condition_data[condition]
         n_points = len(errors)
 
-        # 为每个点计算角度（均匀分布）
-        # 每个条件使用不同的起始角度偏移，避免重叠
-        angle_offset = idx * (2 * np.pi / len(conditions))
-        theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False) + angle_offset
+        # 为每个点计算角度（均匀分布，所有条件都从0°开始）
+        theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
 
         # 半径就是绝对误差值
         r = errors
@@ -337,11 +335,6 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
         circle_theta = np.linspace(0, 2 * np.pi, 100)
         circle_r = np.full(100, max_r_condition)
         ax.fill(circle_theta, circle_r, color=colors[idx], alpha=0.15)
-
-        # 绘制虚线半径
-        for i in range(n_points):
-            angle = i * (2 * np.pi / n_points)
-            ax.plot([angle, angle], [0, max_radius_overall], 'k--', linewidth=0.5, alpha=0.3)
 
         # 绘制螺旋线
         ax.plot(theta, r, 'o-', color=colors[idx], linewidth=2, markersize=6, alpha=0.8)
