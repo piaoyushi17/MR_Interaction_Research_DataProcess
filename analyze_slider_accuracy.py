@@ -140,138 +140,150 @@ def analyze_slider_accuracy():
     # 将平均值合并到结果DataFrame
     results_df = results_df.merge(participant_avg, on='Participant', how='left')
 
-    # 保存CSV结果
-    csv_filename = f"slider_accuracy_{timestamp}.csv"
+    # 统一文件名前缀
+    file_prefix = f"slider_accuracy_{timestamp}"
+
+    # ===== 保存原始数据版本 =====
+    print("\n" + "=" * 60)
+    print("Saving original data (with all data points)...")
+    print("=" * 60)
+
+    csv_filename = f"{file_prefix}.csv"
     csv_path = os.path.join(output_dir, csv_filename)
     results_df.to_csv(csv_path, index=False, encoding='utf-8-sig')
+    print(f"CSV saved to: {csv_path}")
 
+    # 创建螺旋线可视化（原始数据）
+    print("Generating spiral visualization (original data)...")
+    create_spiral_visualization(results_df, output_dir, file_prefix, suffix="")
+
+    # ===== 剔除离群数据并保存 =====
     print("\n" + "=" * 60)
-    print(f"Results saved to: {csv_path}")
+    print("Detecting and removing outliers...")
     print("=" * 60)
 
-    # 生成统计摘要
-    print("\nStatistical Summary:")
-    print("=" * 60)
+    # 使用IQR方法检测离群值
+    results_no_outliers = remove_outliers_by_condition(results_df)
 
-    # 按条件和SliderType分组统计
-    summary = results_df.groupby(['Condition', 'SliderType'])['Absolute_Error'].agg([
-        ('Mean_Error', 'mean'),
-        ('Std_Error', 'std'),
-        ('Min_Error', 'min'),
-        ('Max_Error', 'max'),
-        ('Count', 'count')
-    ]).round(4)
+    csv_filename_no_outliers = f"{file_prefix}_no_outliers.csv"
+    csv_path_no_outliers = os.path.join(output_dir, csv_filename_no_outliers)
+    results_no_outliers.to_csv(csv_path_no_outliers, index=False, encoding='utf-8-sig')
+    print(f"CSV saved to: {csv_path_no_outliers}")
 
-    print(summary)
-
-    # 创建热力图
-    print("\nGenerating heatmap visualization...")
-    create_heatmap(results_df, output_dir, timestamp)
-
-    # 创建螺旋线可视化
-    print("\nGenerating spiral visualization...")
-    create_spiral_visualization(results_df, output_dir, timestamp)
+    # 创建螺旋线可视化（剔除离群数据）
+    print("Generating spiral visualization (without outliers)...")
+    create_spiral_visualization(results_no_outliers, output_dir, file_prefix, suffix="_no_outliers")
 
     print("\nAnalysis completed!")
 
 
-def create_heatmap(results_df, output_dir, timestamp):
+def remove_outliers_by_condition(results_df):
     """
-    创建热力图可视化
+    使用IQR方法按条件检测并剔除离群值
 
     Args:
-        results_df: 结果DataFrame
-        output_dir: 输出文件夹
-        timestamp: 时间戳
+        results_df: 原始结果DataFrame
+
+    Returns:
+        剔除离群值后的DataFrame
     """
-    # 获取所有条件和SliderType
-    conditions = sorted(results_df['Condition'].unique(), key=lambda x: int(x[1:]))
-    slider_types = sorted(results_df['SliderType'].unique())
-    participants = sorted(results_df['Participant'].unique())
+    # 获取所有条件
+    conditions = results_df['Condition'].unique()
 
-    # 为每个条件创建一个子图
-    n_conditions = len(conditions)
-    fig, axes = plt.subplots(1, n_conditions, figsize=(6 * n_conditions, 8))
+    # 存储非离群值的数据
+    non_outliers = []
+    outliers_info = []
 
-    # 如果只有一个条件，确保axes是列表
-    if n_conditions == 1:
-        axes = [axes]
+    for condition in conditions:
+        # 获取该条件下的所有绝对误差
+        condition_data = results_df[results_df['Condition'] == condition].copy()
+        errors = condition_data['Absolute_Error'].values
 
-    for idx, condition in enumerate(conditions):
-        # 筛选该条件的数据
-        condition_data = results_df[results_df['Condition'] == condition]
+        # 计算IQR（四分位距）
+        Q1 = np.percentile(errors, 25)
+        Q3 = np.percentile(errors, 75)
+        IQR = Q3 - Q1
 
-        # 创建数据透视表：行=参与者，列=SliderType，值=误差
-        pivot_table = condition_data.pivot_table(
-            values='Absolute_Error',
-            index='Participant',
-            columns='SliderType',
-            aggfunc='mean'  # 如果有多个相同的组合，取平均
-        )
+        # 定义离群值边界
+        lower_bound = Q1 - 1.5 * IQR
+        upper_bound = Q3 + 1.5 * IQR
 
-        # 确保所有参与者都在表中
-        pivot_table = pivot_table.reindex(participants)
+        # 筛选非离群值
+        condition_non_outliers = condition_data[
+            (condition_data['Absolute_Error'] >= lower_bound) &
+            (condition_data['Absolute_Error'] <= upper_bound)
+        ]
 
-        # 绘制热力图
-        sns.heatmap(
-            pivot_table,
-            annot=True,  # 显示数值
-            fmt='.3f',   # 保留3位小数
-            cmap='YlOrRd',  # 黄-橙-红色图，值越大颜色越深
-            cbar_kws={'label': 'Absolute Error'},
-            ax=axes[idx],
-            linewidths=0.5,
-            linecolor='white'
-        )
+        # 识别离群值
+        condition_outliers = condition_data[
+            (condition_data['Absolute_Error'] < lower_bound) |
+            (condition_data['Absolute_Error'] > upper_bound)
+        ]
 
-        axes[idx].set_title(f'{condition}: Slider Adjustment Accuracy',
-                           fontsize=14, fontweight='bold', pad=15)
-        axes[idx].set_xlabel('Slider Type', fontsize=12, fontweight='bold')
-        axes[idx].set_ylabel('Participant', fontsize=12, fontweight='bold')
+        non_outliers.append(condition_non_outliers)
 
-        # 旋转x轴标签
-        axes[idx].set_xticklabels(axes[idx].get_xticklabels(), rotation=45, ha='right')
+        # 记录离群值信息
+        if len(condition_outliers) > 0:
+            outliers_info.append({
+                'condition': condition,
+                'count': len(condition_outliers),
+                'values': condition_outliers['Absolute_Error'].values
+            })
 
-    plt.tight_layout()
+    # 合并所有非离群值数据
+    results_no_outliers = pd.concat(non_outliers, ignore_index=True)
 
-    # 保存图表
-    png_filename = f"slider_accuracy_heatmap_{timestamp}.png"
-    png_path = os.path.join(output_dir, png_filename)
-    plt.savefig(png_path, dpi=300, bbox_inches='tight', facecolor='white')
-    print(f"Heatmap saved to: {png_path}")
+    # 重新计算每个被试者的平均绝对误差
+    participant_avg = results_no_outliers.groupby('Participant')['Absolute_Error'].mean().reset_index()
+    participant_avg.columns = ['Participant', 'Mean_Absolute_Error']
 
-    # 显示图表
-    plt.show()
+    # 更新平均值
+    results_no_outliers = results_no_outliers.drop(columns=['Mean_Absolute_Error'])
+    results_no_outliers = results_no_outliers.merge(participant_avg, on='Participant', how='left')
+
+    # 打印离群值信息
+    print(f"Total data points before: {len(results_df)}")
+    print(f"Total data points after: {len(results_no_outliers)}")
+    print(f"Outliers removed: {len(results_df) - len(results_no_outliers)}")
+
+    for outlier_info in outliers_info:
+        print(f"  {outlier_info['condition']}: {outlier_info['count']} outliers - {outlier_info['values']}")
+
+    return results_no_outliers
 
 
-def create_spiral_visualization(results_df, output_dir, timestamp):
+def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
     """
     创建螺旋线可视化
 
     Args:
         results_df: 结果DataFrame
         output_dir: 输出文件夹
-        timestamp: 时间戳
+        file_prefix: 文件名前缀
+        suffix: 文件名后缀（如 "_no_outliers"）
     """
     # 获取所有条件
     conditions = sorted(results_df['Condition'].unique(), key=lambda x: int(x[1:]))
 
     # 为每个条件准备数据
     condition_data = {}
+    max_radius_overall = 0  # 记录所有条件中的最大半径
+
     for condition in conditions:
         # 获取该条件下的所有绝对误差，并从小到大排序
         errors = results_df[results_df['Condition'] == condition]['Absolute_Error'].values
         errors_sorted = np.sort(errors)
         condition_data[condition] = errors_sorted
+        max_radius_overall = max(max_radius_overall, errors_sorted.max())
 
     # 创建图形：左图=所有条件在同一圆心，右图=条件分开
-    fig = plt.figure(figsize=(16, 8))
+    fig = plt.figure(figsize=(18, 6))
 
     # 颜色映射
     colors = ['#FF6B6B', '#4ECDC4', '#45B7D1']  # 为3个条件设置不同颜色
 
     # ===== 左图：所有条件在同一圆心 =====
-    ax_combined = fig.add_subplot(121, projection='polar')
+    ax_combined = fig.add_subplot(141, projection='polar')
 
     for idx, condition in enumerate(conditions):
         errors = condition_data[condition]
@@ -289,41 +301,76 @@ def create_spiral_visualization(results_df, output_dir, timestamp):
         ax_combined.plot(theta, r, 'o-', label=condition, color=colors[idx],
                         linewidth=2, markersize=6, alpha=0.7)
 
-    ax_combined.set_title('All Conditions - Spiral Visualization',
-                          fontsize=16, fontweight='bold', pad=20)
-    ax_combined.legend(loc='upper right', bbox_to_anchor=(1.3, 1.1), fontsize=12)
-    ax_combined.set_ylabel('Absolute Error', fontsize=12, labelpad=30)
-    ax_combined.grid(True, alpha=0.3)
+        # 标注最远的点
+        max_idx = np.argmax(errors)
+        max_val = errors[max_idx]
+        max_theta = theta[max_idx]
+        ax_combined.text(max_theta, max_val, f'{max_val:.4f}',
+                        fontsize=9, ha='left', va='bottom',
+                        color=colors[idx], fontweight='bold')
+
+    # 移除角度标签和径向圆圈
+    ax_combined.set_xticklabels([])
+    ax_combined.set_yticklabels([])
+    ax_combined.grid(False)
+
+    ax_combined.set_title('All Conditions',
+                          fontsize=14, fontweight='bold', pad=20)
+    ax_combined.legend(loc='upper right', bbox_to_anchor=(1.2, 1.1), fontsize=11)
 
     # ===== 右图：条件分开，水平排列 =====
-    # 使用常规坐标系，手动创建3个极坐标子图
     n_conditions = len(conditions)
 
     for idx, condition in enumerate(conditions):
         # 为每个条件创建极坐标子图
-        ax = fig.add_subplot(1, n_conditions + 1, idx + 2, projection='polar')
+        ax = fig.add_subplot(1, 4, idx + 2, projection='polar')
 
         errors = condition_data[condition]
         n_points = len(errors)
+        max_r_condition = errors.max()
 
         # 角度均匀分布
         theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
         r = errors
 
+        # 先画半透明实心圆（到最远的螺旋线点）
+        circle_theta = np.linspace(0, 2 * np.pi, 100)
+        circle_r = np.full(100, max_r_condition)
+        ax.fill(circle_theta, circle_r, color=colors[idx], alpha=0.15)
+
+        # 绘制虚线半径
+        for i in range(n_points):
+            angle = i * (2 * np.pi / n_points)
+            ax.plot([angle, angle], [0, max_radius_overall], 'k--', linewidth=0.5, alpha=0.3)
+
         # 绘制螺旋线
-        ax.plot(theta, r, 'o-', color=colors[idx], linewidth=2, markersize=6, alpha=0.7)
+        ax.plot(theta, r, 'o-', color=colors[idx], linewidth=2, markersize=6, alpha=0.8)
+
+        # 标注最远的点
+        max_idx = np.argmax(errors)
+        max_val = errors[max_idx]
+        max_theta = theta[max_idx]
+        ax.text(max_theta, max_val, f'{max_val:.4f}',
+                fontsize=9, ha='left', va='bottom',
+                color=colors[idx], fontweight='bold')
+
+        # 移除角度标签和径向圆圈
+        ax.set_xticklabels([])
+        ax.set_yticklabels([])
+        ax.grid(False)
+
+        # 统一比例尺
+        ax.set_ylim(0, max_radius_overall)
 
         ax.set_title(f'{condition}', fontsize=14, fontweight='bold', pad=15)
-        ax.set_ylabel('Absolute Error', fontsize=10, labelpad=20)
-        ax.grid(True, alpha=0.3)
 
     plt.tight_layout()
 
     # 保存图表
-    png_filename = f"slider_accuracy_spiral_{timestamp}.png"
+    png_filename = f"{file_prefix}{suffix}.png"
     png_path = os.path.join(output_dir, png_filename)
     plt.savefig(png_path, dpi=300, bbox_inches='tight', facecolor='white')
-    print(f"Spiral visualization saved to: {png_path}")
+    print(f"PNG saved to: {png_path}")
 
     # 显示图表
     plt.show()
