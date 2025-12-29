@@ -14,6 +14,7 @@ from collections import defaultdict
 from datetime import datetime
 import matplotlib.pyplot as plt
 import seaborn as sns
+from config import THEME_COLORS
 
 
 def extract_info_from_filename(filename):
@@ -279,8 +280,8 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
     # 创建图形：左图=所有条件在同一圆心，右图=条件分开
     fig = plt.figure(figsize=(18, 6))
 
-    # 颜色映射
-    colors = ['#FF6B6B', '#3498DB', '#4ECDC4']  # C1:红色, C2:深蓝色, C3:青绿色
+    # 颜色映射（从配置文件读取）
+    colors = THEME_COLORS
 
     # ===== 左图：所有条件在同一圆心 =====
     ax_combined = fig.add_subplot(141, projection='polar')
