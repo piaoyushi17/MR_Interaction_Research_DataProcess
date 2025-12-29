@@ -48,18 +48,19 @@ def adjust_color_brightness(hex_color, factor):
     return f'#{r:02x}{g:02x}{b:02x}'
 
 
-def extract_condition_and_trial_from_filename(filename):
+def extract_condition_and_handlerindex_from_filename(filename):
     """
-    从文件名中提取C条件和T编号
-    例如: 10_19_175258_C3_T1_0.csv -> (C3, T1)
+    从文件名中提取C条件和HandlerIndex
+    例如: 10_19_175258_C3_T1_0.csv -> (C3, H0)
     """
     c_match = re.search(r'_C(\d+)_', filename)
-    t_match = re.search(r'_T(\d+)_', filename)
+    # HandlerIndex是文件名最后一个数字（.csv之前）
+    h_match = re.search(r'_(\d+)\.csv$', filename)
 
     condition = f"C{c_match.group(1)}" if c_match else None
-    trial = f"T{t_match.group(1)}" if t_match else None
+    handler_index = f"H{h_match.group(1)}" if h_match else None
 
-    return condition, trial
+    return condition, handler_index
 
 
 def create_visualization(summary_df, output_dir, file_prefix):
@@ -67,13 +68,13 @@ def create_visualization(summary_df, output_dir, file_prefix):
     创建双图可视化：左图显示条件总体平均值（分3段堆叠），右图显示分组柱状图
 
     Args:
-        summary_df: 汇总数据DataFrame，包含Condition, Trial, Avg_PanelDuration列以及三个阶段的数据
+        summary_df: 汇总数据DataFrame，包含Condition, HandlerIndex, Avg_PanelDuration列以及三个阶段的数据
         output_dir: 输出文件夹路径
         file_prefix: 文件名前缀
     """
-    # 获取所有条件和Trial
+    # 获取所有条件和HandlerIndex
     conditions = sorted(summary_df['Condition'].unique(), key=lambda x: int(x[1:]))
-    trials = sorted(summary_df['Trial'].unique(), key=lambda x: int(x[1:]))
+    handler_indices = sorted(summary_df['HandlerIndex'].unique(), key=lambda x: int(x[1:]))
 
     # 创建图表：左右两个子图
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6))
@@ -156,53 +157,86 @@ def create_visualization(summary_df, output_dir, file_prefix):
                   fontsize=16, fontweight='bold', pad=20)
     ax1.set_xticks(x_pos)
     ax1.set_xticklabels(conditions)
-    ax1.legend(handles=legend_elements, fontsize=9, loc='upper left')
+    ax1.legend(handles=legend_elements, fontsize=9, loc='upper right')
     ax1.grid(axis='y', alpha=0.3, linestyle='--')
     ax1.set_axisbelow(True)
 
-    # ===== 右图：分组柱状图（每个条件下的3个Trial） =====
+    # ===== 右图：分组柱状图（每个条件下的3个HandlerIndex，使用3阶段堆叠） =====
     # 设置柱子宽度和位置
     bar_width = 0.25
     x = np.arange(len(conditions))
 
-    # 为每个Trial绘制柱子
-    for i, trial in enumerate(trials):
-        # 获取该Trial在每个条件下的平均值
-        values = []
+    # 为每个HandlerIndex绘制堆叠柱状图
+    for i, handler_index in enumerate(handler_indices):
         for j, condition in enumerate(conditions):
-            value = summary_df[(summary_df['Condition'] == condition) &
-                              (summary_df['Trial'] == trial)]['Avg_PanelDuration'].values
-            values.append(value[0] if len(value) > 0 else 0)
+            # 获取该条件和HandlerIndex的3阶段数据
+            row = summary_df[(summary_df['Condition'] == condition) &
+                            (summary_df['HandlerIndex'] == handler_index)]
 
-        # 每个条件的柱子使用该条件对应的颜色
-        # 为每个条件绘制该Trial的柱子
-        for j, condition in enumerate(conditions):
-            if values[j] > 0:
-                bar = ax2.bar(x[j] + i * bar_width, values[j], bar_width,
-                             color=THEME_COLORS[j],
-                             alpha=0.8, edgecolor='black', linewidth=1.5)
+            if len(row) > 0:
+                s1 = row['Avg_Stage1'].values[0]
+                s2 = row['Avg_Stage2'].values[0]
+                s3 = row['Avg_Stage3'].values[0]
+                total = s1 + s2 + s3
 
-                # 在柱子上显示数值
-                height = values[j]
-                ax2.text(x[j] + i * bar_width, height,
-                        f'{height:.2f}s',
-                        ha='center', va='bottom', fontsize=9, fontweight='bold')
+                # 获取该条件的主题色并生成深浅变化
+                base_color = THEME_COLORS[j]
+                light_color = adjust_color_brightness(base_color, 1.4)   # 浅色
+                normal_color = base_color                                 # 主题色
+                dark_color = adjust_color_brightness(base_color, 0.7)    # 深色
 
-    # 添加Trial标签（手动创建图例）
+                x_pos = x[j] + i * bar_width
+
+                # Stage 1 (底部 - 浅色)
+                ax2.bar(x_pos, s1, bar_width,
+                       color=light_color, alpha=0.9, edgecolor='black', linewidth=1.5)
+
+                # Stage 2 (中间 - 主题色)
+                ax2.bar(x_pos, s2, bar_width, bottom=s1,
+                       color=normal_color, alpha=0.9, edgecolor='black', linewidth=1.5)
+
+                # Stage 3 (顶部 - 深色)
+                ax2.bar(x_pos, s3, bar_width, bottom=s1+s2,
+                       color=dark_color, alpha=0.9, edgecolor='black', linewidth=1.5)
+
+                # 在柱子顶部显示总时间
+                ax2.text(x_pos, total,
+                        f'{total:.2f}s',
+                        ha='center', va='bottom', fontsize=8, fontweight='bold')
+
+    # 添加HandlerIndex标签（手动创建图例）
     from matplotlib.patches import Patch
     legend_elements = [Patch(facecolor='gray', alpha=0.8, edgecolor='black',
-                            label=trial) for trial in trials]
+                            label=handler_index) for handler_index in handler_indices]
 
     # 设置图表属性
     ax2.set_xlabel('Condition', fontsize=14, fontweight='bold')
     ax2.set_ylabel('Average PanelDuration (seconds)', fontsize=14, fontweight='bold')
-    ax2.set_title('Average PanelDuration by Condition and Trial',
+    ax2.set_title('Average PanelDuration by Condition and HandlerIndex (3 Stages)',
                   fontsize=16, fontweight='bold', pad=20)
     ax2.set_xticks(x + bar_width)
     ax2.set_xticklabels(conditions, fontsize=12)
-    ax2.legend(handles=legend_elements, title='Trial', fontsize=11, title_fontsize=12)
+    ax2.legend(handles=legend_elements, title='HandlerIndex', fontsize=11, title_fontsize=12)
     ax2.grid(axis='y', alpha=0.3, linestyle='--')
     ax2.set_axisbelow(True)
+
+    # 统一左右两个图的Y轴量程
+    # 获取左图的最大值
+    left_max = max([s1 + s2 + s3 for s1, s2, s3 in zip(stage1_avg, stage2_avg, stage3_avg)])
+    # 获取右图的最大值
+    right_max = 0
+    for handler_index in handler_indices:
+        for condition in conditions:
+            row = summary_df[(summary_df['Condition'] == condition) &
+                            (summary_df['HandlerIndex'] == handler_index)]
+            if len(row) > 0:
+                total = row['Avg_Stage1'].values[0] + row['Avg_Stage2'].values[0] + row['Avg_Stage3'].values[0]
+                right_max = max(right_max, total)
+
+    # 使用两者中的最大值，并加一点余量
+    y_max = max(left_max, right_max) * 1.1
+    ax1.set_ylim(0, y_max)
+    ax2.set_ylim(0, y_max)
 
     plt.tight_layout()
 
@@ -238,9 +272,9 @@ def analyze_data():
         print(f"Error: Data folder not found: {data_root}")
         return
 
-    # 存储数据结构: {(Condition, Trial): [PanelDuration values]}
-    condition_trial_data = defaultdict(list)
-    # 存储三个阶段的数据: {(Condition, Trial): {'stage1': [], 'stage2': [], 'stage3': []}}
+    # 存储数据结构: {(Condition, HandlerIndex): [PanelDuration values]}
+    condition_handler_data = defaultdict(list)
+    # 存储三个阶段的数据: {(Condition, HandlerIndex): {'stage1': [], 'stage2': [], 'stage3': []}}
     stage_data = defaultdict(lambda: {'stage1': [], 'stage2': [], 'stage3': []})
 
     # 自动检测所有P开头的参与者文件夹
@@ -271,11 +305,11 @@ def analyze_data():
 
         # 处理每个CSV文件
         for csv_file in csv_files:
-            # 提取条件和Trial
-            condition, trial = extract_condition_and_trial_from_filename(csv_file)
+            # 提取条件和HandlerIndex
+            condition, handler_index = extract_condition_and_handlerindex_from_filename(csv_file)
 
-            if condition is None or trial is None:
-                print(f"  Warning: Cannot extract condition or trial from: {csv_file}")
+            if condition is None or handler_index is None:
+                print(f"  Warning: Cannot extract condition or handler_index from: {csv_file}")
                 continue
 
             # 读取CSV文件
@@ -291,7 +325,7 @@ def analyze_data():
                 # 获取最后一行的PanelDuration（总用时）
                 if len(df) > 0:
                     total_duration = df['PanelDuration'].iloc[-1]
-                    condition_trial_data[(condition, trial)].append(total_duration)
+                    condition_handler_data[(condition, handler_index)].append(total_duration)
 
                     # 计算三个阶段的时间
                     # Stage 1: panel初始化到首次slider变化（第一行的PanelDuration）
@@ -308,34 +342,34 @@ def analyze_data():
                         stage3 = 0
 
                     # 存储阶段数据
-                    stage_data[(condition, trial)]['stage1'].append(stage1)
-                    stage_data[(condition, trial)]['stage2'].append(stage2)
-                    stage_data[(condition, trial)]['stage3'].append(stage3)
+                    stage_data[(condition, handler_index)]['stage1'].append(stage1)
+                    stage_data[(condition, handler_index)]['stage2'].append(stage2)
+                    stage_data[(condition, handler_index)]['stage3'].append(stage3)
 
                     # 记录详细结果
                     detailed_results.append({
                         'Participant': participant,
                         'Condition': condition,
-                        'Trial': trial,
+                        'HandlerIndex': handler_index,
                         'PanelDuration': total_duration,
                         'Stage1_Init': stage1,
                         'Stage2_Adjust': stage2,
                         'Stage3_Confirm': stage3
                     })
 
-                    print(f"  {csv_file}: {condition}-{trial}, Total={total_duration:.3f}s (S1={stage1:.3f}s, S2={stage2:.3f}s, S3={stage3:.3f}s)")
+                    print(f"  {csv_file}: {condition}-{handler_index}, Total={total_duration:.3f}s (S1={stage1:.3f}s, S2={stage2:.3f}s, S3={stage3:.3f}s)")
                 else:
                     print(f"  Warning: Empty file {csv_file}")
 
             except Exception as e:
                 print(f"  Error: Failed to read {csv_file}: {e}")
 
-    # 计算每个条件-Trial组合的平均值
+    # 计算每个条件-HandlerIndex组合的平均值
     print("\n" + "=" * 60)
-    print("Analysis Results: Average PanelDuration by Condition and Trial")
+    print("Analysis Results: Average PanelDuration by Condition and HandlerIndex")
     print("=" * 60)
 
-    if not condition_trial_data:
+    if not condition_handler_data:
         print("No data found")
         return
 
@@ -346,24 +380,24 @@ def analyze_data():
     detailed_csv_filename = f"{file_prefix}_detailed.csv"
     detailed_output_file = os.path.join(output_dir, detailed_csv_filename)
     detailed_df = pd.DataFrame(detailed_results)
-    detailed_df = detailed_df.sort_values(['Participant', 'Condition', 'Trial'])
+    detailed_df = detailed_df.sort_values(['Participant', 'Condition', 'HandlerIndex'])
     detailed_df.to_csv(detailed_output_file, index=False, encoding='utf-8-sig')
     print(f"\nDetailed CSV saved to: {detailed_output_file}")
 
-    # 按条件和Trial排序，计算汇总统计
+    # 按条件和HandlerIndex排序，计算汇总统计
     summary_results = []
-    sorted_keys = sorted(condition_trial_data.keys(),
+    sorted_keys = sorted(condition_handler_data.keys(),
                         key=lambda x: (int(x[0][1:]), int(x[1][1:])))
 
-    for condition, trial in sorted_keys:
-        values = condition_trial_data[(condition, trial)]
+    for condition, handler_index in sorted_keys:
+        values = condition_handler_data[(condition, handler_index)]
         avg_duration = sum(values) / len(values)
         std_dev = pd.Series(values).std()
 
         # 计算三个阶段的平均值
-        stage1_values = stage_data[(condition, trial)]['stage1']
-        stage2_values = stage_data[(condition, trial)]['stage2']
-        stage3_values = stage_data[(condition, trial)]['stage3']
+        stage1_values = stage_data[(condition, handler_index)]['stage1']
+        stage2_values = stage_data[(condition, handler_index)]['stage2']
+        stage3_values = stage_data[(condition, handler_index)]['stage3']
 
         avg_stage1 = sum(stage1_values) / len(stage1_values) if stage1_values else 0
         avg_stage2 = sum(stage2_values) / len(stage2_values) if stage2_values else 0
@@ -371,7 +405,7 @@ def analyze_data():
 
         summary_results.append({
             'Condition': condition,
-            'Trial': trial,
+            'HandlerIndex': handler_index,
             'Sample_Count': len(values),
             'Avg_PanelDuration': avg_duration,
             'Std_Dev': std_dev,
@@ -380,7 +414,7 @@ def analyze_data():
             'Avg_Stage3': avg_stage3
         })
 
-        print(f"\n{condition}-{trial}:")
+        print(f"\n{condition}-{handler_index}:")
         print(f"  Sample count: {len(values)}")
         print(f"  Average PanelDuration: {avg_duration:.4f}s")
         print(f"  Standard deviation: {std_dev:.4f}s")
