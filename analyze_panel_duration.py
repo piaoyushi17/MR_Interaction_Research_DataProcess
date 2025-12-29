@@ -201,12 +201,17 @@ def create_visualization(summary_df, output_dir, file_prefix):
                 ax2.bar(x_pos, non_intensity, bar_width, bottom=s1+intensity,
                        color=normal_color, alpha=0.9, edgecolor='black', linewidth=1.5)
 
-                # 在Intensity和Non-Intensity之间画虚线
+                # 在Intensity和Non-Intensity之间画虚线（带背景色）
                 if intensity > 0 and non_intensity > 0:
                     divider_y = s1 + intensity
+                    # 先画一条浅色背景线
                     ax2.plot([x_pos - bar_width/2, x_pos + bar_width/2],
                             [divider_y, divider_y],
-                            color='white', linestyle='--', linewidth=1.5, alpha=0.8)
+                            color='white', linestyle='-', linewidth=2.5, alpha=0.9, zorder=10)
+                    # 再画一条黑色虚线
+                    ax2.plot([x_pos - bar_width/2, x_pos + bar_width/2],
+                            [divider_y, divider_y],
+                            color='black', linestyle='--', linewidth=1.2, alpha=0.8, zorder=11)
 
                 # Stage 3 (顶部 - 深色) - 使用 s1+intensity+non_intensity 避免间距
                 ax2.bar(x_pos, s3, bar_width, bottom=s1+intensity+non_intensity,
