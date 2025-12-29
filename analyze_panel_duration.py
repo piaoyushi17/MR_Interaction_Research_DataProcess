@@ -177,6 +177,8 @@ def create_visualization(summary_df, output_dir, file_prefix):
                 s1 = row['Avg_Stage1'].values[0]
                 s2 = row['Avg_Stage2'].values[0]
                 s3 = row['Avg_Stage3'].values[0]
+                intensity = row['Avg_Intensity'].values[0]
+                non_intensity = row['Avg_NonIntensity'].values[0]
                 total = s1 + s2 + s3
 
                 # 获取该条件的主题色并生成深浅变化
@@ -191,13 +193,53 @@ def create_visualization(summary_df, output_dir, file_prefix):
                 ax2.bar(x_pos, s1, bar_width,
                        color=light_color, alpha=0.9, edgecolor='black', linewidth=1.5)
 
-                # Stage 2 (中间 - 主题色)
-                ax2.bar(x_pos, s2, bar_width, bottom=s1,
+                # Stage 2 - Intensity部分 (中间下半部分 - 主题色)
+                ax2.bar(x_pos, intensity, bar_width, bottom=s1,
                        color=normal_color, alpha=0.9, edgecolor='black', linewidth=1.5)
 
-                # Stage 3 (顶部 - 深色)
-                ax2.bar(x_pos, s3, bar_width, bottom=s1+s2,
+                # Stage 2 - Non-Intensity部分 (中间上半部分 - 主题色)
+                ax2.bar(x_pos, non_intensity, bar_width, bottom=s1+intensity,
+                       color=normal_color, alpha=0.9, edgecolor='black', linewidth=1.5)
+
+                # 在Intensity和Non-Intensity之间画虚线
+                if intensity > 0 and non_intensity > 0:
+                    divider_y = s1 + intensity
+                    ax2.plot([x_pos - bar_width/2, x_pos + bar_width/2],
+                            [divider_y, divider_y],
+                            color='white', linestyle='--', linewidth=1.5, alpha=0.8)
+
+                # Stage 3 (顶部 - 深色) - 使用 s1+intensity+non_intensity 避免间距
+                ax2.bar(x_pos, s3, bar_width, bottom=s1+intensity+non_intensity,
                        color=dark_color, alpha=0.9, edgecolor='black', linewidth=1.5)
+
+                # 在每个阶段显示时间和百分比
+                # Stage 1 (底部)
+                if s1 > 0.3:
+                    percentage = (s1 / total) * 100
+                    ax2.text(x_pos, s1/2, f'{s1:.1f}s\n({percentage:.0f}%)',
+                            ha='center', va='center', fontsize=7, fontweight='bold',
+                            color='black')
+
+                # Intensity部分
+                if intensity > 0.3:
+                    percentage = (intensity / total) * 100
+                    ax2.text(x_pos, s1 + intensity/2, f'{intensity:.1f}s\n({percentage:.0f}%)',
+                            ha='center', va='center', fontsize=7, fontweight='bold',
+                            color='white')
+
+                # Non-Intensity部分
+                if non_intensity > 0.3:
+                    percentage = (non_intensity / total) * 100
+                    ax2.text(x_pos, s1 + intensity + non_intensity/2, f'{non_intensity:.1f}s\n({percentage:.0f}%)',
+                            ha='center', va='center', fontsize=7, fontweight='bold',
+                            color='white')
+
+                # Stage 3 (顶部)
+                if s3 > 0.3:
+                    percentage = (s3 / total) * 100
+                    ax2.text(x_pos, s1 + intensity + non_intensity + s3/2, f'{s3:.1f}s\n({percentage:.0f}%)',
+                            ha='center', va='center', fontsize=7, fontweight='bold',
+                            color='white')
 
                 # 在柱子顶部显示总时间
                 ax2.text(x_pos, total,
@@ -274,8 +316,8 @@ def analyze_data():
 
     # 存储数据结构: {(Condition, HandlerIndex): [PanelDuration values]}
     condition_handler_data = defaultdict(list)
-    # 存储三个阶段的数据: {(Condition, HandlerIndex): {'stage1': [], 'stage2': [], 'stage3': []}}
-    stage_data = defaultdict(lambda: {'stage1': [], 'stage2': [], 'stage3': []})
+    # 存储三个阶段的数据: {(Condition, HandlerIndex): {'stage1': [], 'stage2': [], 'stage3': [], 'intensity': [], 'non_intensity': []}}
+    stage_data = defaultdict(lambda: {'stage1': [], 'stage2': [], 'stage3': [], 'intensity': [], 'non_intensity': []})
 
     # 自动检测所有P开头的参与者文件夹
     all_folders = os.listdir(data_root)
@@ -336,15 +378,49 @@ def analyze_data():
                         stage3 = df['PanelDuration'].iloc[-1] - df['PanelDuration'].iloc[-2]
                         # Stage 2: slider调节时间（倒数第二行 - 第一行）
                         stage2 = df['PanelDuration'].iloc[-2] - df['PanelDuration'].iloc[0]
+
+                        # 计算Stage 2中Intensity和非Intensity的时长
+                        intensity_duration = 0
+                        non_intensity_duration = 0
+                        slice_start_duration = df['PanelDuration'].iloc[0]
+                        current_slider_type = df['SliderType'].iloc[0]
+
+                        for i in range(len(df) - 1):  # 遍历到倒数第二行
+                            # 检查下一行是否是切换点，或者当前行就是倒数第二行
+                            if i == len(df) - 2 or df['IsSwitchEvent'].iloc[i + 1] == True:
+                                # 计算当前切片的duration
+                                # 如果下一行是切换点，使用下一行的PanelDuration作为结束点
+                                # 如果当前行是倒数第二行，使用当前行的PanelDuration
+                                if i == len(df) - 2:
+                                    slice_end_duration = df['PanelDuration'].iloc[i]
+                                else:
+                                    slice_end_duration = df['PanelDuration'].iloc[i + 1]
+
+                                slice_duration = slice_end_duration - slice_start_duration
+
+                                # 根据当前切片的SliderType分类累加
+                                if current_slider_type == 'Intensity':
+                                    intensity_duration += slice_duration
+                                else:  # OutterAngle/InnerAngle/ShadowStrength
+                                    non_intensity_duration += slice_duration
+
+                                # 如果不是倒数第二行，更新下一个切片的起始点
+                                if i < len(df) - 2:
+                                    slice_start_duration = df['PanelDuration'].iloc[i + 1]
+                                    current_slider_type = df['SliderType'].iloc[i + 1]
                     else:
                         # 如果只有一行数据，stage2和stage3都为0
                         stage2 = 0
                         stage3 = 0
+                        intensity_duration = 0
+                        non_intensity_duration = 0
 
                     # 存储阶段数据
                     stage_data[(condition, handler_index)]['stage1'].append(stage1)
                     stage_data[(condition, handler_index)]['stage2'].append(stage2)
                     stage_data[(condition, handler_index)]['stage3'].append(stage3)
+                    stage_data[(condition, handler_index)]['intensity'].append(intensity_duration)
+                    stage_data[(condition, handler_index)]['non_intensity'].append(non_intensity_duration)
 
                     # 记录详细结果
                     detailed_results.append({
@@ -398,10 +474,14 @@ def analyze_data():
         stage1_values = stage_data[(condition, handler_index)]['stage1']
         stage2_values = stage_data[(condition, handler_index)]['stage2']
         stage3_values = stage_data[(condition, handler_index)]['stage3']
+        intensity_values = stage_data[(condition, handler_index)]['intensity']
+        non_intensity_values = stage_data[(condition, handler_index)]['non_intensity']
 
         avg_stage1 = sum(stage1_values) / len(stage1_values) if stage1_values else 0
         avg_stage2 = sum(stage2_values) / len(stage2_values) if stage2_values else 0
         avg_stage3 = sum(stage3_values) / len(stage3_values) if stage3_values else 0
+        avg_intensity = sum(intensity_values) / len(intensity_values) if intensity_values else 0
+        avg_non_intensity = sum(non_intensity_values) / len(non_intensity_values) if non_intensity_values else 0
 
         summary_results.append({
             'Condition': condition,
@@ -411,7 +491,9 @@ def analyze_data():
             'Std_Dev': std_dev,
             'Avg_Stage1': avg_stage1,
             'Avg_Stage2': avg_stage2,
-            'Avg_Stage3': avg_stage3
+            'Avg_Stage3': avg_stage3,
+            'Avg_Intensity': avg_intensity,
+            'Avg_NonIntensity': avg_non_intensity
         })
 
         print(f"\n{condition}-{handler_index}:")
