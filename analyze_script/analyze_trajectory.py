@@ -552,67 +552,85 @@ def plot_trajectories_by_rows(trajectories_by_handler, output_dir):
 
 def plot_target_entries_count(target_entries_by_condition, target_entries_by_handler, output_dir):
     """
-    绘制目标进入次数统计图
-
-    Args:
-        target_entries_by_condition: 按Condition分组的目标进入次数
-        target_entries_by_handler: 按(Condition, HandlerIndex)分组的目标进入次数
-        output_dir: 输出文件夹
+    绘制目标进入次数统计图 (带误差线)
     """
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
     conditions = ['C1', 'C2', 'C3']
     handler_indices = ['H0', 'H1', 'H2']
     colors = THEME_COLORS[:3]
 
-    # ===== 左图：按Condition分组的平均目标进入次数 =====
-    avg_target_entries_by_condition = []
+    # ===== 左图：按Condition分组 =====
+    avg_overshoot_by_condition = []
+    sem_overshoot_by_condition = []  # 存储误差 (Standard Error)
+
     for condition in conditions:
         target_entries_list = target_entries_by_condition[condition]
-        avg = np.mean(target_entries_list) if target_entries_list else 0
-        avg_target_entries_by_condition.append(avg)
+        if target_entries_list:
+            avg = np.mean(target_entries_list)
+            # 计算标准误差: std / sqrt(n)
+            sem = np.std(target_entries_list, ddof=1) / np.sqrt(len(target_entries_list))
+        else:
+            avg = 0
+            sem = 0
+        avg_overshoot_by_condition.append(avg)
+        sem_overshoot_by_condition.append(sem)
 
-    bars1 = ax1.bar(conditions, avg_target_entries_by_condition,
+    # 关键修改：添加 yerr 参数和 capsize
+    bars1 = ax1.bar(conditions, avg_overshoot_by_condition,
+                    yerr=sem_overshoot_by_condition, capsize=5, error_kw={'elinewidth': 1.5, 'ecolor': 'black'},
                     color=colors, alpha=0.8, edgecolor='black', linewidth=1.5)
 
-    # 在柱子上显示数值
-    for bar, value in zip(bars1, avg_target_entries_by_condition):
+    # 在柱子上显示数值 (注意要稍微把字往上提一点，避开误差线)
+    for bar, value, err in zip(bars1, avg_overshoot_by_condition, sem_overshoot_by_condition):
         height = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width()/2., height,
+        # 文字位置 = 柱子高度 + 误差线高度 + 一点余量
+        ax1.text(bar.get_x() + bar.get_width()/2., height + err + 0.1,
                 f'{value:.2f}',
                 ha='center', va='bottom', fontsize=12, fontweight='bold')
 
     ax1.set_xlabel('Condition', fontsize=14, fontweight='bold')
     ax1.set_ylabel('Average Target Entry Count', fontsize=14, fontweight='bold')
-    ax1.set_title('Average Target Entry Count by Condition',
+    ax1.set_title('Average Target Entry Count by Condition\n(Error Bars: Standard Error)',
                   fontsize=16, fontweight='bold', pad=20)
     ax1.grid(axis='y', alpha=0.3, linestyle='--')
     ax1.set_axisbelow(True)
 
-    # ===== 右图：按Condition和HandlerIndex分组的平均目标进入次数 =====
+    # ===== 右图：按Condition和HandlerIndex分组 =====
     bar_width = 0.25
     x = np.arange(len(conditions))
 
     for i, handler_index in enumerate(handler_indices):
         values = []
+        sems = [] # 存储每组的误差
+        
         for condition in conditions:
             key = (condition, handler_index)
             target_entries_list = target_entries_by_handler.get(key, [])
-            avg = np.mean(target_entries_list) if target_entries_list else 0
+            if target_entries_list:
+                avg = np.mean(target_entries_list)
+                sem = np.std(target_entries_list, ddof=1) / np.sqrt(len(target_entries_list))
+            else:
+                avg = 0
+                sem = 0
             values.append(avg)
+            sems.append(sem)
 
-        # 为每个条件的柱子使用该条件对应的颜色
+        # 绘制
         for j, condition in enumerate(conditions):
             if values[j] > 0:
+                # 关键修改：添加 yerr
                 bar = ax2.bar(x[j] + i * bar_width, values[j], bar_width,
+                             yerr=sems[j], capsize=3, error_kw={'elinewidth': 1, 'ecolor': '#333333'},
                              color=colors[j], alpha=0.8, edgecolor='black', linewidth=1.5)
 
-                # 在柱子上显示数值
+                # 显示数值
                 height = values[j]
-                ax2.text(x[j] + i * bar_width, height,
+                err = sems[j]
+                ax2.text(x[j] + i * bar_width, height + err + 0.1,
                         f'{height:.2f}',
                         ha='center', va='bottom', fontsize=9, fontweight='bold')
 
-    # 添加HandlerIndex标签（手动创建图例）
+    # 图例和其他设置不变
     from matplotlib.patches import Patch
     legend_elements = [Patch(facecolor='gray', alpha=0.8, edgecolor='black',
                             label=handler_index) for handler_index in handler_indices]
@@ -631,11 +649,11 @@ def plot_target_entries_count(target_entries_by_condition, target_entries_by_han
 
     # 保存图表
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_file = os.path.join(output_dir, f"target_entries_count_{timestamp}.png")
+    output_file = os.path.join(output_dir, f"target_entries_count_with_errorbars_{timestamp}.png")
     plt.savefig(output_file, dpi=300, bbox_inches='tight')
     plt.close()
 
-    print(f"Target entries count plot saved to: {output_file}")
+    print(f"Target entries count plot (with Error Bars) saved to: {output_file}")
 
 
 def analyze_trajectories():
