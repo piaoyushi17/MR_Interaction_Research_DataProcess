@@ -38,11 +38,11 @@ def load_trajectory_data(data_root):
     加载所有参与者的轨迹数据
 
     Returns:
-        tuple: (trajectories_by_condition, trajectories_by_handler, overshoot_by_condition, overshoot_by_handler)
+        tuple: (trajectories_by_condition, trajectories_by_handler, target_entries_by_condition, target_entries_by_handler)
                - trajectories_by_condition: {Condition: [list of trajectories]}
                - trajectories_by_handler: {(Condition, HandlerIndex): [list of trajectories]}
-               - overshoot_by_condition: {Condition: [list of overshoot counts]}
-               - overshoot_by_handler: {(Condition, HandlerIndex): [list of overshoot counts]}
+               - target_entries_by_condition: {Condition: [list of target entry counts]}
+               - target_entries_by_handler: {(Condition, HandlerIndex): [list of target entry counts]}
     """
     # 检测所有P开头的参与者文件夹
     all_folders = os.listdir(data_root)
@@ -57,8 +57,8 @@ def load_trajectory_data(data_root):
     # 存储数据
     trajectories_by_condition = {'C1': [], 'C2': [], 'C3': []}
     trajectories_by_handler = {}
-    overshoot_by_condition = {'C1': [], 'C2': [], 'C3': []}
-    overshoot_by_handler = {}
+    target_entries_by_condition = {'C1': [], 'C2': [], 'C3': []}
+    target_entries_by_handler = {}
 
     # 遍历每个参与者文件夹
     for participant in participant_folders:
@@ -117,11 +117,11 @@ def load_trajectory_data(data_root):
                     start_time = segment_data['PanelDuration'].iloc[0]
                     normalized_time = segment_data['PanelDuration'] - start_time
 
-                    # 计算该段的过冲次数
-                    overshoot_count = 0
+                    # 计算该段的目标进入次数（IsInRange从False变成True）
+                    target_entry_count = 0
                     for i in range(1, len(segment_data)):
-                        if segment_data['IsInRange'].iloc[i-1] == True and segment_data['IsInRange'].iloc[i] == False:
-                            overshoot_count += 1
+                        if segment_data['IsInRange'].iloc[i-1] == False and segment_data['IsInRange'].iloc[i] == True:
+                            target_entry_count += 1
 
                     # 准备轨迹数据
                     traj_info = {
@@ -138,15 +138,15 @@ def load_trajectory_data(data_root):
 
                     # 添加到按Condition分组的列表
                     trajectories_by_condition[condition].append(traj_info)
-                    overshoot_by_condition[condition].append(overshoot_count)
+                    target_entries_by_condition[condition].append(target_entry_count)
 
                     # 添加到按(Condition, HandlerIndex)分组的列表
                     key = (condition, handler_index)
                     if key not in trajectories_by_handler:
                         trajectories_by_handler[key] = []
-                        overshoot_by_handler[key] = []
+                        target_entries_by_handler[key] = []
                     trajectories_by_handler[key].append(traj_info)
-                    overshoot_by_handler[key].append(overshoot_count)
+                    target_entries_by_handler[key].append(target_entry_count)
 
             except Exception as e:
                 print(f"  Error reading {csv_file}: {e}")
@@ -165,7 +165,7 @@ def load_trajectory_data(data_root):
             print(f"  {condition}-{handler_index}: {count} trajectories")
     print("=" * 60)
 
-    return trajectories_by_condition, trajectories_by_handler, overshoot_by_condition, overshoot_by_handler
+    return trajectories_by_condition, trajectories_by_handler, target_entries_by_condition, target_entries_by_handler
 
 
 def get_mean_trajectory_and_band(trajectory_list, max_time=30.0, step=0.01):
@@ -550,13 +550,13 @@ def plot_trajectories_by_rows(trajectories_by_handler, output_dir):
     print(f"Trajectory plot (3 Rows) saved to: {output_file}")
 
 
-def plot_overshoot_count(overshoot_by_condition, overshoot_by_handler, output_dir):
+def plot_target_entries_count(target_entries_by_condition, target_entries_by_handler, output_dir):
     """
-    绘制过冲次数统计图
+    绘制目标进入次数统计图
 
     Args:
-        overshoot_by_condition: 按Condition分组的过冲次数
-        overshoot_by_handler: 按(Condition, HandlerIndex)分组的过冲次数
+        target_entries_by_condition: 按Condition分组的目标进入次数
+        target_entries_by_handler: 按(Condition, HandlerIndex)分组的目标进入次数
         output_dir: 输出文件夹
     """
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
@@ -564,31 +564,31 @@ def plot_overshoot_count(overshoot_by_condition, overshoot_by_handler, output_di
     handler_indices = ['H0', 'H1', 'H2']
     colors = THEME_COLORS[:3]
 
-    # ===== 左图：按Condition分组的平均过冲次数 =====
-    avg_overshoot_by_condition = []
+    # ===== 左图：按Condition分组的平均目标进入次数 =====
+    avg_target_entries_by_condition = []
     for condition in conditions:
-        overshoot_list = overshoot_by_condition[condition]
-        avg = np.mean(overshoot_list) if overshoot_list else 0
-        avg_overshoot_by_condition.append(avg)
+        target_entries_list = target_entries_by_condition[condition]
+        avg = np.mean(target_entries_list) if target_entries_list else 0
+        avg_target_entries_by_condition.append(avg)
 
-    bars1 = ax1.bar(conditions, avg_overshoot_by_condition,
+    bars1 = ax1.bar(conditions, avg_target_entries_by_condition,
                     color=colors, alpha=0.8, edgecolor='black', linewidth=1.5)
 
     # 在柱子上显示数值
-    for bar, value in zip(bars1, avg_overshoot_by_condition):
+    for bar, value in zip(bars1, avg_target_entries_by_condition):
         height = bar.get_height()
         ax1.text(bar.get_x() + bar.get_width()/2., height,
                 f'{value:.2f}',
                 ha='center', va='bottom', fontsize=12, fontweight='bold')
 
     ax1.set_xlabel('Condition', fontsize=14, fontweight='bold')
-    ax1.set_ylabel('Average Overshoot Count', fontsize=14, fontweight='bold')
-    ax1.set_title('Average Overshoot Count by Condition',
+    ax1.set_ylabel('Average Target Entry Count', fontsize=14, fontweight='bold')
+    ax1.set_title('Average Target Entry Count by Condition',
                   fontsize=16, fontweight='bold', pad=20)
     ax1.grid(axis='y', alpha=0.3, linestyle='--')
     ax1.set_axisbelow(True)
 
-    # ===== 右图：按Condition和HandlerIndex分组的平均过冲次数 =====
+    # ===== 右图：按Condition和HandlerIndex分组的平均目标进入次数 =====
     bar_width = 0.25
     x = np.arange(len(conditions))
 
@@ -596,8 +596,8 @@ def plot_overshoot_count(overshoot_by_condition, overshoot_by_handler, output_di
         values = []
         for condition in conditions:
             key = (condition, handler_index)
-            overshoot_list = overshoot_by_handler.get(key, [])
-            avg = np.mean(overshoot_list) if overshoot_list else 0
+            target_entries_list = target_entries_by_handler.get(key, [])
+            avg = np.mean(target_entries_list) if target_entries_list else 0
             values.append(avg)
 
         # 为每个条件的柱子使用该条件对应的颜色
@@ -618,8 +618,8 @@ def plot_overshoot_count(overshoot_by_condition, overshoot_by_handler, output_di
                             label=handler_index) for handler_index in handler_indices]
 
     ax2.set_xlabel('Condition', fontsize=14, fontweight='bold')
-    ax2.set_ylabel('Average Overshoot Count', fontsize=14, fontweight='bold')
-    ax2.set_title('Average Overshoot Count by Condition and HandlerIndex',
+    ax2.set_ylabel('Average Target Entry Count', fontsize=14, fontweight='bold')
+    ax2.set_title('Average Target Entry Count by Condition and HandlerIndex',
                   fontsize=16, fontweight='bold', pad=20)
     ax2.set_xticks(x + bar_width)
     ax2.set_xticklabels(conditions, fontsize=12)
@@ -631,11 +631,11 @@ def plot_overshoot_count(overshoot_by_condition, overshoot_by_handler, output_di
 
     # 保存图表
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_file = os.path.join(output_dir, f"overshoot_count_{timestamp}.png")
+    output_file = os.path.join(output_dir, f"target_entries_count_{timestamp}.png")
     plt.savefig(output_file, dpi=300, bbox_inches='tight')
     plt.close()
 
-    print(f"Overshoot count plot saved to: {output_file}")
+    print(f"Target entries count plot saved to: {output_file}")
 
 
 def analyze_trajectories():
@@ -644,11 +644,11 @@ def analyze_trajectories():
     """
     # 数据文件夹路径
     data_root = r"E:\ExperimentData\DataLogger"
-    output_dir = "output"
+    output_dir = os.path.join("output", "trajectory")
 
     # 创建输出文件夹
     if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
+        os.makedirs(output_dir, exist_ok=True)
 
     # 检查数据文件夹是否存在
     if not os.path.exists(data_root):
@@ -656,7 +656,7 @@ def analyze_trajectories():
         return
 
     # 加载轨迹数据
-    trajectories_by_condition, trajectories_by_handler, overshoot_by_condition, overshoot_by_handler = load_trajectory_data(data_root)
+    trajectories_by_condition, trajectories_by_handler, target_entries_by_condition, target_entries_by_handler = load_trajectory_data(data_root)
 
     # 检查是否有数据
     if all(len(trajectories_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
@@ -683,9 +683,9 @@ def analyze_trajectories():
     print("\nGenerating 3-row trajectory plot...")
     plot_trajectories_by_rows(trajectories_by_handler, output_dir)
 
-    # 绘制过冲次数统计图
-    print("\nGenerating overshoot count plot...")
-    plot_overshoot_count(overshoot_by_condition, overshoot_by_handler, output_dir)
+    # 绘制目标进入次数统计图
+    print("\nGenerating target entries count plot...")
+    plot_target_entries_count(target_entries_by_condition, target_entries_by_handler, output_dir)
 
     print("\nAll analyses completed!")
 
