@@ -83,41 +83,70 @@ def load_trajectory_data(data_root):
                 df = pd.read_csv(file_path)
 
                 # 检查必要的列
-                required_cols = ['PanelDuration', 'SliderValue', 'OptimalValue', 'RangeValue', 'IsInRange']
+                required_cols = ['TimeSinceLastSwitch', 'SliderValue', 'OptimalValue', 'RangeValue', 'IsInRange', 'SliderType']
                 if not all(col in df.columns for col in required_cols):
                     print(f"  Warning: Required columns not found in {csv_file}")
                     continue
 
-                # 归一化时间（从0开始）
-                df['NormalizedTime'] = df['PanelDuration'] - df['PanelDuration'].iloc[0]
+                # 移除最后一行（最后一行只用于统计 PanelDuration，不是实际调节数据）
+                if len(df) > 1:
+                    df = df.iloc[:-1].reset_index(drop=True)
+                else:
+                    print(f"  Warning: {csv_file} has only one row, skipping")
+                    continue
+
+                # ========== 使用 test.py 的思路：基于 SegmentID 切片 ==========
+                # 生成 Segment ID: 当 SliderType 变化时，SegmentID 增加
+                df['SegmentID'] = (df['SliderType'] != df['SliderType'].shift(1)).cumsum()
 
                 # 计算偏差
                 df['Deviation'] = df['SliderValue'] - df['OptimalValue']
 
-                # 计算过冲次数（IsInRange从True变成False的次数）
-                overshoot_count = 0
-                for i in range(1, len(df)):
-                    if df['IsInRange'].iloc[i-1] == True and df['IsInRange'].iloc[i] == False:
-                        overshoot_count += 1
+                # 遍历每个 Segment，分别处理
+                for seg_id, segment_data in df.groupby('SegmentID'):
+                    # 过滤非调节数据
+                    current_type = segment_data['SliderType'].iloc[0]
+                    if pd.isna(current_type) or current_type == 'None':
+                        continue
 
-                # 准备轨迹数据
-                traj_info = {
-                    'participant': participant,
-                    'file': csv_file,
-                    'data': df[['NormalizedTime', 'Deviation', 'RangeValue']].copy()
-                }
+                    # 过滤太短的数据（避免误触）
+                    if len(segment_data) < 5:
+                        continue
 
-                # 添加到按Condition分组的列表
-                trajectories_by_condition[condition].append(traj_info)
-                overshoot_by_condition[condition].append(overshoot_count)
+                    # 时间归一化：从该段开始时间归零
+                    start_time = segment_data['PanelDuration'].iloc[0]
+                    normalized_time = segment_data['PanelDuration'] - start_time
 
-                # 添加到按(Condition, HandlerIndex)分组的列表
-                key = (condition, handler_index)
-                if key not in trajectories_by_handler:
-                    trajectories_by_handler[key] = []
-                    overshoot_by_handler[key] = []
-                trajectories_by_handler[key].append(traj_info)
-                overshoot_by_handler[key].append(overshoot_count)
+                    # 计算该段的过冲次数
+                    overshoot_count = 0
+                    for i in range(1, len(segment_data)):
+                        if segment_data['IsInRange'].iloc[i-1] == True and segment_data['IsInRange'].iloc[i] == False:
+                            overshoot_count += 1
+
+                    # 准备轨迹数据
+                    traj_info = {
+                        'participant': participant,
+                        'file': csv_file,
+                        'segment_id': seg_id,
+                        'slider_type': current_type,
+                        'data': pd.DataFrame({
+                            'NormalizedTime': normalized_time.values,
+                            'Deviation': segment_data['Deviation'].values,
+                            'RangeValue': segment_data['RangeValue'].values
+                        })
+                    }
+
+                    # 添加到按Condition分组的列表
+                    trajectories_by_condition[condition].append(traj_info)
+                    overshoot_by_condition[condition].append(overshoot_count)
+
+                    # 添加到按(Condition, HandlerIndex)分组的列表
+                    key = (condition, handler_index)
+                    if key not in trajectories_by_handler:
+                        trajectories_by_handler[key] = []
+                        overshoot_by_handler[key] = []
+                    trajectories_by_handler[key].append(traj_info)
+                    overshoot_by_handler[key].append(overshoot_count)
 
             except Exception as e:
                 print(f"  Error reading {csv_file}: {e}")
@@ -262,6 +291,64 @@ def plot_refined_trajectories(trajectories, output_dir):
     plt.close()
 
     print(f"Refined trajectory plot saved to: {save_path}")
+
+
+def plot_single_chart_three_conditions(trajectories, output_dir):
+    """
+    在一个图中用3条均值轨迹展示C1/C2/C3的所有用户数据
+
+    Args:
+        trajectories: 按Condition分组的轨迹数据
+        output_dir: 输出文件夹
+    """
+    fig, ax = plt.subplots(1, 1, figsize=(10, 6))
+    conditions = ['C1', 'C2', 'C3']
+    condition_labels = ['C1 (Gesture)', 'C2 (Controller)', 'C3 (Dynamic Binding)']
+    colors = THEME_COLORS[:3]
+
+    # 视觉截断参数
+    X_LIMIT = 25.0  # 只看前25秒
+    Y_LIMIT = 0.4   # 只看 +/- 0.4 的偏差
+
+    for idx, (condition, label) in enumerate(zip(conditions, condition_labels)):
+        traj_list = trajectories[condition]
+        color = colors[idx]
+
+        # 计算均值 + 阴影
+        t, mean, error = get_mean_trajectory_and_band(traj_list, max_time=X_LIMIT)
+
+        if t is not None:
+            # 画阴影带 (Mean ± SEM)
+            upper = mean + error
+            lower = mean - error
+
+            ax.fill_between(t, lower, upper, color=color, alpha=0.2, zorder=2)
+            ax.plot(t, mean, color=color, linewidth=2.5, zorder=3, label=label)
+
+    # 画参考线
+    ax.axhspan(-0.025, 0.025, color='green', alpha=0.1, zorder=0,
+               label='Optimal Range (±0.025)')
+    ax.axhline(0, color='green', linestyle='--', alpha=0.5, linewidth=1)
+
+    # 美化坐标轴
+    ax.set_xlabel('Time (s)', fontsize=14, fontweight='bold')
+    ax.set_ylabel('Deviation from Target', fontsize=14, fontweight='bold')
+    ax.set_xlim(0, X_LIMIT)
+    ax.set_ylim(-Y_LIMIT, Y_LIMIT)
+    ax.grid(True, linestyle=':', alpha=0.3)
+    ax.legend(loc='upper right', fontsize=11, framealpha=0.9)
+
+    plt.title('Slider Adjustment Performance: Comparison Across Conditions',
+              fontsize=16, fontweight='bold', pad=15)
+    plt.tight_layout()
+
+    # 保存
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    save_path = os.path.join(output_dir, f"trajectory_single_chart_{timestamp}.png")
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    plt.close()
+
+    print(f"Single chart trajectory plot saved to: {save_path}")
 
 
 def plot_trajectories_by_condition(trajectories, output_dir):
@@ -575,6 +662,10 @@ def analyze_trajectories():
     if all(len(trajectories_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
         print("Error: No trajectory data found")
         return
+
+    # 绘制单图三条轨迹（C1/C2/C3在一个图中）
+    print("\nGenerating single chart with three conditions...")
+    plot_single_chart_three_conditions(trajectories_by_condition, output_dir)
 
     # 绘制优化版轨迹图（均值 + 误差带）
     print("\nGenerating refined trajectory plot (Mean + SEM)...")
