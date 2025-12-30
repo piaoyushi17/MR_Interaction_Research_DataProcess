@@ -168,7 +168,7 @@ def load_trajectory_data(data_root):
     return trajectories_by_condition, trajectories_by_handler, overshoot_by_condition, overshoot_by_handler
 
 
-def get_mean_trajectory_and_band(trajectory_list, max_time=30.0, step=0.1):
+def get_mean_trajectory_and_band(trajectory_list, max_time=30.0, step=0.01):
     """
     计算平均轨迹和标准差带
     通过插值将所有不同长度的轨迹对齐到同一时间轴
