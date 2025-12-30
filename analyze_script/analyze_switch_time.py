@@ -112,11 +112,11 @@ def analyze_switch_data():
 
     # 数据文件夹路径
     data_root = r"E:\ExperimentData\DataLogger"
-    output_dir = "output"
+    output_dir = os.path.join("output", "switch_time")
 
     # 创建输出文件夹
     if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
+        os.makedirs(output_dir, exist_ok=True)
 
     # 检查数据文件夹是否存在
     if not os.path.exists(data_root):

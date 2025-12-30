@@ -307,9 +307,9 @@ def analyze_data():
     data_root = r"E:\ExperimentData\DataLogger"
 
     # 创建输出文件夹
-    output_dir = "output"
+    output_dir = os.path.join("output", "panel_duration")
     if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
+        os.makedirs(output_dir, exist_ok=True)
         print(f"Created output directory: {output_dir}")
 
     print(f"Analysis timestamp: {timestamp}")

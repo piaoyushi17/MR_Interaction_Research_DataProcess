@@ -37,9 +37,9 @@ def analyze_slider_accuracy():
     data_root = r"E:\ExperimentData\DataLogger"
 
     # 创建输出文件夹
-    output_dir = "output"
+    output_dir = os.path.join("output", "slider_accuracy")
     if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
+        os.makedirs(output_dir, exist_ok=True)
 
     print(f"Analysis timestamp: {timestamp}")
 
