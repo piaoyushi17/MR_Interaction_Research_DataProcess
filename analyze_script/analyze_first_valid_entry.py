@@ -19,23 +19,26 @@ plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'Arial Unicode M
 plt.rcParams['axes.unicode_minus'] = False
 
 
-def extract_condition_and_handler_from_filename(filename):
+def extract_condition_task_and_handler_from_filename(filename):
     """
-    从文件名中提取C条件和HandlerIndex
-    例如: 10_19_175258_C3_T1_0.csv -> (C3, H0)
+    从文件名中提取C条件、Task和HandlerIndex
+    例如: 10_19_175258_C3_T1_0.csv -> (C3, T1, H0)
     """
     c_match = re.search(r'_C(\d+)_', filename)
+    t_match = re.search(r'_T(\d+)_', filename)
     h_match = re.search(r'_(\d+)\.csv$', filename)
 
     condition = f"C{c_match.group(1)}" if c_match else None
+    task = f"T{t_match.group(1)}" if t_match else None
     handler_index = f"H{h_match.group(1)}" if h_match else None
 
-    return condition, handler_index
+    return condition, task, handler_index
 
 
 def calculate_path_length(df, start_idx, end_idx):
     """
     计算指定范围内的路径长度（SliderValue的累计变化量）
+    只累加同一SliderType内部的连续变化，当SliderType切换时不计算差值
 
     Args:
         df: CSV数据的DataFrame
@@ -50,31 +53,38 @@ def calculate_path_length(df, start_idx, end_idx):
 
     path_length = 0.0
     for i in range(start_idx + 1, end_idx + 1):
-        current_value = df['SliderValue'].iloc[i]
-        previous_value = df['SliderValue'].iloc[i-1]
-        path_length += abs(current_value - previous_value)
+        # 检查当前行和前一行的SliderType是否相同
+        current_type = df['SliderType'].iloc[i]
+        previous_type = df['SliderType'].iloc[i-1]
+
+        # 只有当SliderType相同时才计算路径变化
+        if current_type == previous_type:
+            current_value = df['SliderValue'].iloc[i]
+            previous_value = df['SliderValue'].iloc[i-1]
+            path_length += abs(current_value - previous_value)
 
     return path_length
 
 
 def analyze_single_csv(file_path):
     """
-    分析单个CSV文件，计算第一次进入有效区间前后的指标
+    分析单个CSV文件，按SliderType分别计算第一次进入有效区间前后的指标
 
     Returns:
-        dict: {
+        list: 每个SliderType一个字典 [{
+            'slider_type': SliderType名称,
             'before_time': 第一次进入有效区间之前的时间,
             'before_path': 第一次进入有效区间之前的路径长度,
             'after_time': 第一次进入有效区间之后的时间,
             'after_path': 第一次进入有效区间之后的路径长度,
             'first_valid_idx': 第一次进入有效区间的行索引
-        }
+        }, ...]
     """
     try:
         df = pd.read_csv(file_path)
 
         # 检查必要的列
-        required_cols = ['IsInRange', 'SliderValue', 'PanelDuration']
+        required_cols = ['IsInRange', 'SliderValue', 'PanelDuration', 'SliderType']
         if not all(col in df.columns for col in required_cols):
             return None
 
@@ -83,60 +93,80 @@ def analyze_single_csv(file_path):
             return None
         df = df.iloc[:-1].reset_index(drop=True)
 
-        # 找到第一次IsInRange为True的行
-        first_valid_idx = None
-        for i in range(len(df)):
-            if df['IsInRange'].iloc[i] == True:
-                first_valid_idx = i
-                break
+        # 获取所有不同的SliderType
+        slider_types = df['SliderType'].unique()
 
-        # 如果从未进入有效区间
-        if first_valid_idx is None:
-            # 所有时间和路径都算在"before"部分
-            last_idx = len(df) - 1
-            # 从第一次slider变化（索引0）到最后
-            total_time = df['PanelDuration'].iloc[last_idx] - df['PanelDuration'].iloc[0]
-            total_path = calculate_path_length(df, 0, last_idx)
-            return {
-                'before_time': total_time,
-                'before_path': total_path,
-                'after_time': 0.0,
-                'after_path': 0.0,
-                'first_valid_idx': None
-            }
+        results = []
 
-        # 如果第一行就已经在有效区间内
-        if first_valid_idx == 0:
-            # 所有时间和路径都算在"after"部分
-            last_idx = len(df) - 1
-            # 从第一次slider变化（索引0）到最后
-            total_time = df['PanelDuration'].iloc[last_idx] - df['PanelDuration'].iloc[0]
-            total_path = calculate_path_length(df, 0, last_idx)
-            return {
-                'before_time': 0.0,
-                'before_path': 0.0,
-                'after_time': total_time,
-                'after_path': total_path,
-                'first_valid_idx': 0
-            }
+        # 对每个SliderType分别统计
+        for slider_type in slider_types:
+            # 筛选出该SliderType的所有行
+            type_mask = df['SliderType'] == slider_type
+            type_indices = df[type_mask].index.tolist()
 
-        # 正常情况：计算before和after
-        # Before: 从第一次slider变化（索引0）到first_valid_idx
-        before_time = df['PanelDuration'].iloc[first_valid_idx] - df['PanelDuration'].iloc[0]
-        before_path = calculate_path_length(df, 0, first_valid_idx)
+            if len(type_indices) == 0:
+                continue
 
-        # After: 从first_valid_idx到最后一行
-        last_idx = len(df) - 1
-        after_time = df['PanelDuration'].iloc[last_idx] - df['PanelDuration'].iloc[first_valid_idx]
-        after_path = calculate_path_length(df, first_valid_idx, last_idx)
+            # 在该SliderType的行中，找到第一次IsInRange为True的行
+            first_valid_idx = None
+            for idx in type_indices:
+                if df['IsInRange'].iloc[idx] == True:
+                    first_valid_idx = idx
+                    break
 
-        return {
-            'before_time': before_time,
-            'before_path': before_path,
-            'after_time': after_time,
-            'after_path': after_path,
-            'first_valid_idx': first_valid_idx
-        }
+            # 该SliderType的第一行和最后一行索引
+            first_type_idx = type_indices[0]
+            last_type_idx = type_indices[-1]
+
+            # 如果该SliderType从未进入有效区间
+            if first_valid_idx is None:
+                # 所有时间和路径都算在"before"部分
+                total_time = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_type_idx]
+                total_path = calculate_path_length(df, first_type_idx, last_type_idx)
+                results.append({
+                    'slider_type': slider_type,
+                    'before_time': total_time,
+                    'before_path': total_path,
+                    'after_time': 0.0,
+                    'after_path': 0.0,
+                    'first_valid_idx': None
+                })
+                continue
+
+            # 如果该SliderType第一行就已经在有效区间内
+            if first_valid_idx == first_type_idx:
+                # 所有时间和路径都算在"after"部分
+                total_time = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_type_idx]
+                total_path = calculate_path_length(df, first_type_idx, last_type_idx)
+                results.append({
+                    'slider_type': slider_type,
+                    'before_time': 0.0,
+                    'before_path': 0.0,
+                    'after_time': total_time,
+                    'after_path': total_path,
+                    'first_valid_idx': first_type_idx
+                })
+                continue
+
+            # 正常情况：计算before和after
+            # Before: 从该SliderType第一次出现到第一次进入有效区间
+            before_time = df['PanelDuration'].iloc[first_valid_idx] - df['PanelDuration'].iloc[first_type_idx]
+            before_path = calculate_path_length(df, first_type_idx, first_valid_idx)
+
+            # After: 从第一次进入有效区间到该SliderType最后一次出现
+            after_time = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_valid_idx]
+            after_path = calculate_path_length(df, first_valid_idx, last_type_idx)
+
+            results.append({
+                'slider_type': slider_type,
+                'before_time': before_time,
+                'before_path': before_path,
+                'after_time': after_time,
+                'after_path': after_path,
+                'first_valid_idx': first_valid_idx
+            })
+
+        return results
 
     except Exception as e:
         print(f"  Error analyzing file: {e}")
@@ -148,7 +178,7 @@ def load_data(data_root):
     加载所有参与者的数据
 
     Returns:
-        tuple: (data_by_condition, data_by_handler, detailed_data)
+        tuple: (data_by_condition, data_by_task, detailed_data)
     """
     # 检测所有P开头的参与者文件夹
     all_folders = os.listdir(data_root)
@@ -163,8 +193,8 @@ def load_data(data_root):
     # 存储数据
     # {Condition: [(before_time, before_path, after_time, after_path), ...]}
     data_by_condition = {'C1': [], 'C2': [], 'C3': []}
-    # {(Condition, HandlerIndex): [(before_time, before_path, after_time, after_path), ...]}
-    data_by_handler = {}
+    # {(Condition, Task): [(before_time, before_path, after_time, after_path), ...]}
+    data_by_task = {}
     # 详细数据列表
     detailed_data = []
 
@@ -178,50 +208,56 @@ def load_data(data_root):
 
         # 处理每个CSV文件
         for csv_file in csv_files:
-            # 提取条件和HandlerIndex
-            condition, handler_index = extract_condition_and_handler_from_filename(csv_file)
+            # 提取条件、Task和HandlerIndex
+            condition, task, handler_index = extract_condition_task_and_handler_from_filename(csv_file)
 
-            if condition is None or handler_index is None:
+            if condition is None or task is None or handler_index is None:
                 continue
 
             # 读取并分析CSV文件
             file_path = os.path.join(participant_path, csv_file)
-            result = analyze_single_csv(file_path)
+            results = analyze_single_csv(file_path)
 
-            if result is None:
+            if results is None or len(results) == 0:
                 continue
 
-            # 添加到按Condition分组的列表
-            data_by_condition[condition].append((
-                result['before_time'],
-                result['before_path'],
-                result['after_time'],
-                result['after_path']
-            ))
+            # results是一个列表，每个SliderType一个字典
+            for result in results:
+                slider_type = result['slider_type']
 
-            # 添加到按(Condition, HandlerIndex)分组的列表
-            key = (condition, handler_index)
-            if key not in data_by_handler:
-                data_by_handler[key] = []
-            data_by_handler[key].append((
-                result['before_time'],
-                result['before_path'],
-                result['after_time'],
-                result['after_path']
-            ))
+                # 添加到按Condition分组的列表
+                data_by_condition[condition].append((
+                    result['before_time'],
+                    result['before_path'],
+                    result['after_time'],
+                    result['after_path']
+                ))
 
-            # 添加到详细数据列表
-            detailed_data.append({
-                'Participant': participant,
-                'Condition': condition,
-                'HandlerIndex': handler_index,
-                'File': csv_file,
-                'BeforeTime': result['before_time'],
-                'BeforePath': result['before_path'],
-                'AfterTime': result['after_time'],
-                'AfterPath': result['after_path'],
-                'FirstValidIndex': result['first_valid_idx']
-            })
+                # 添加到按(Condition, Task)分组的列表
+                key = (condition, task)
+                if key not in data_by_task:
+                    data_by_task[key] = []
+                data_by_task[key].append((
+                    result['before_time'],
+                    result['before_path'],
+                    result['after_time'],
+                    result['after_path']
+                ))
+
+                # 添加到详细数据列表
+                detailed_data.append({
+                    'Participant': participant,
+                    'Condition': condition,
+                    'Task': task,
+                    'HandlerIndex': handler_index,
+                    'SliderType': slider_type,
+                    'File': csv_file,
+                    'BeforeTime': result['before_time'],
+                    'BeforePath': result['before_path'],
+                    'AfterTime': result['after_time'],
+                    'AfterPath': result['after_path'],
+                    'FirstValidIndex': result['first_valid_idx']
+                })
 
     # 打印统计信息
     print("\n" + "=" * 60)
@@ -229,15 +265,15 @@ def load_data(data_root):
     for condition in ['C1', 'C2', 'C3']:
         print(f"  {condition}: {len(data_by_condition[condition])} trials")
 
-    print("\nData Statistics by Condition & HandlerIndex:")
+    print("\nData Statistics by Condition & Task:")
     for condition in ['C1', 'C2', 'C3']:
-        for handler_index in ['H0', 'H1', 'H2']:
-            key = (condition, handler_index)
-            count = len(data_by_handler.get(key, []))
-            print(f"  {condition}-{handler_index}: {count} trials")
+        for task in ['T1', 'T2', 'T3']:
+            key = (condition, task)
+            count = len(data_by_task.get(key, []))
+            print(f"  {condition}-{task}: {count} trials")
     print("=" * 60)
 
-    return data_by_condition, data_by_handler, detailed_data
+    return data_by_condition, data_by_task, detailed_data
 
 
 def adjust_color_brightness(hex_color, factor):
@@ -269,15 +305,15 @@ def adjust_color_brightness(hex_color, factor):
     return f'#{r:02x}{g:02x}{b:02x}'
 
 
-def plot_horizontal_bars(data_by_condition, data_by_handler, output_dir, timestamp):
+def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp):
     """
     绘制水平柱状图
 
     2x2布局：
     - 左上：Condition的Time
     - 右上：Condition的Path
-    - 左下：HandlerIndex的Time
-    - 右下：HandlerIndex的Path
+    - 左下：Task的Time
+    - 右下：Task的Path
 
     每根柱子分为两部分：左边是before（实心），右边是after（斜纹）
     """
@@ -286,11 +322,11 @@ def plot_horizontal_bars(data_by_condition, data_by_handler, output_dir, timesta
     # 创建2x2的子图布局
     ax1 = plt.subplot(2, 2, 1)  # 左上：Condition Time
     ax2 = plt.subplot(2, 2, 2)  # 右上：Condition Path
-    ax3 = plt.subplot(2, 2, 3)  # 左下：HandlerIndex Time
-    ax4 = plt.subplot(2, 2, 4)  # 右下：HandlerIndex Path
+    ax3 = plt.subplot(2, 2, 3)  # 左下：Task Time
+    ax4 = plt.subplot(2, 2, 4)  # 右下：Task Path
 
     conditions = ['C1', 'C2', 'C3']
-    handlers = ['H0', 'H1', 'H2']
+    tasks = ['T1', 'T2', 'T3']
     colors = THEME_COLORS[:3]
 
     # ===== 上半部分：按Condition分组 =====
@@ -407,13 +443,13 @@ def plot_horizontal_bars(data_by_condition, data_by_handler, output_dir, timesta
     ax2.set_axisbelow(True)
     ax2.invert_yaxis()
 
-    # ===== 下半部分：按Condition和HandlerIndex分组 =====
-    # 计算每个条件-HandlerIndex组合的平均值
-    handler_stats = {}
+    # ===== 下半部分：按Condition和Task分组 =====
+    # 计算每个条件-Task组合的平均值
+    task_stats = {}
     for condition in conditions:
-        for handler in handlers:
-            key = (condition, handler)
-            data_list = data_by_handler.get(key, [])
+        for task in tasks:
+            key = (condition, task)
+            data_list = data_by_task.get(key, [])
             if data_list:
                 before_time_avg = np.mean([d[0] for d in data_list])
                 before_path_avg = np.mean([d[1] for d in data_list])
@@ -422,26 +458,26 @@ def plot_horizontal_bars(data_by_condition, data_by_handler, output_dir, timesta
             else:
                 before_time_avg = before_path_avg = after_time_avg = after_path_avg = 0
 
-            handler_stats[key] = {
+            task_stats[key] = {
                 'before_time': before_time_avg,
                 'before_path': before_path_avg,
                 'after_time': after_time_avg,
                 'after_path': after_path_avg
             }
 
-    # ===== 左下图(ax3)：HandlerIndex的Time =====
+    # ===== 左下图(ax3)：Task的Time =====
     y_positions_3 = []
     y_labels_3 = []
     bar_height_3 = 0.25
     gap_between_bars_3 = 0.08
-    gap_between_handlers = 0.5
+    gap_between_tasks = 0.5
 
     current_y = 0
-    for handler in handlers:
-        # 绘制该Handler下所有Condition的Time柱（C1/C2/C3并列）
+    for task in tasks:
+        # 绘制该Task下所有Condition的Time柱（C1/C2/C3并列）
         for i, condition in enumerate(conditions):
-            key = (condition, handler)
-            stats = handler_stats.get(key, {'before_time': 0, 'before_path': 0,
+            key = (condition, task)
+            stats = task_stats.get(key, {'before_time': 0, 'before_path': 0,
                                          'after_time': 0, 'after_path': 0})
             color = colors[i]
 
@@ -473,30 +509,30 @@ def plot_horizontal_bars(data_by_condition, data_by_handler, output_dir, timesta
                         va='center', ha='left', fontsize=9, fontweight='bold')
 
             y_positions_3.append(y_pos)
-            y_labels_3.append(f'{condition}-{handler}')
+            y_labels_3.append(f'{condition}-{task}')
 
-        # 更新current_y到下一个Handler
-        current_y += len(conditions) * (bar_height_3 + gap_between_bars_3) + gap_between_handlers
+        # 更新current_y到下一个Task
+        current_y += len(conditions) * (bar_height_3 + gap_between_bars_3) + gap_between_tasks
 
     ax3.set_yticks(y_positions_3)
     ax3.set_yticklabels(y_labels_3, fontsize=10)
     ax3.set_xlabel('Time (seconds)', fontsize=13, fontweight='bold')
-    ax3.set_title('Time Before/After First Valid Entry by HandlerIndex',
+    ax3.set_title('Time Before/After First Valid Entry by Task',
                   fontsize=14, fontweight='bold', pad=15)
     ax3.grid(axis='x', alpha=0.3, linestyle='--')
     ax3.set_axisbelow(True)
     ax3.invert_yaxis()
 
-    # ===== 右下图(ax4)：HandlerIndex的Path =====
+    # ===== 右下图(ax4)：Task的Path =====
     y_positions_4 = []
     y_labels_4 = []
 
     current_y = 0
-    for handler in handlers:
-        # 绘制该Handler下所有Condition的Path柱（C1/C2/C3并列）
+    for task in tasks:
+        # 绘制该Task下所有Condition的Path柱（C1/C2/C3并列）
         for i, condition in enumerate(conditions):
-            key = (condition, handler)
-            stats = handler_stats.get(key, {'before_time': 0, 'before_path': 0,
+            key = (condition, task)
+            stats = task_stats.get(key, {'before_time': 0, 'before_path': 0,
                                          'after_time': 0, 'after_path': 0})
             color = colors[i]
 
@@ -528,15 +564,15 @@ def plot_horizontal_bars(data_by_condition, data_by_handler, output_dir, timesta
                         va='center', ha='left', fontsize=9, fontweight='bold')
 
             y_positions_4.append(y_pos)
-            y_labels_4.append(f'{condition}-{handler}')
+            y_labels_4.append(f'{condition}-{task}')
 
-        # 更新current_y到下一个Handler
-        current_y += len(conditions) * (bar_height_3 + gap_between_bars_3) + gap_between_handlers
+        # 更新current_y到下一个Task
+        current_y += len(conditions) * (bar_height_3 + gap_between_bars_3) + gap_between_tasks
 
     ax4.set_yticks(y_positions_4)
     ax4.set_yticklabels(y_labels_4, fontsize=10)
     ax4.set_xlabel('Path Length (slider units)', fontsize=13, fontweight='bold')
-    ax4.set_title('Path Length Before/After First Valid Entry by HandlerIndex',
+    ax4.set_title('Path Length Before/After First Valid Entry by Task',
                   fontsize=14, fontweight='bold', pad=15)
     ax4.grid(axis='x', alpha=0.3, linestyle='--')
     ax4.set_axisbelow(True)
@@ -596,7 +632,7 @@ def analyze_first_valid_entry():
         return
 
     # 加载数据
-    data_by_condition, data_by_handler, detailed_data = load_data(data_root)
+    data_by_condition, data_by_task, detailed_data = load_data(data_root)
 
     # 检查是否有数据
     if all(len(data_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
@@ -636,7 +672,7 @@ def analyze_first_valid_entry():
 
         summary_data.append({
             'Condition': condition,
-            'HandlerIndex': 'All',
+            'Task': 'All',
             'BeforeTime_Mean': before_time_mean,
             'BeforeTime_Std': before_time_std,
             'BeforePath_Mean': before_path_mean,
@@ -648,11 +684,11 @@ def analyze_first_valid_entry():
             'Count': count
         })
 
-    # 按Condition和HandlerIndex汇总
+    # 按Condition和Task汇总
     for condition in ['C1', 'C2', 'C3']:
-        for handler_index in ['H0', 'H1', 'H2']:
-            key = (condition, handler_index)
-            data_list = data_by_handler.get(key, [])
+        for task in ['T1', 'T2', 'T3']:
+            key = (condition, task)
+            data_list = data_by_task.get(key, [])
             if data_list:
                 before_time_mean = np.mean([d[0] for d in data_list])
                 before_time_std = np.std([d[0] for d in data_list])
@@ -672,7 +708,7 @@ def analyze_first_valid_entry():
 
             summary_data.append({
                 'Condition': condition,
-                'HandlerIndex': handler_index,
+                'Task': task,
                 'BeforeTime_Mean': before_time_mean,
                 'BeforeTime_Std': before_time_std,
                 'BeforePath_Mean': before_path_mean,
@@ -691,7 +727,7 @@ def analyze_first_valid_entry():
 
     # 绘制图表
     print("\nGenerating plot...")
-    plot_horizontal_bars(data_by_condition, data_by_handler, output_dir, timestamp)
+    plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
 
     print("\nAnalysis completed!")
 
