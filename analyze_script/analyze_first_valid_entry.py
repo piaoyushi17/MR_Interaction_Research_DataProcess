@@ -8,31 +8,13 @@
 
 import os
 import pandas as pd
-import re
 import matplotlib.pyplot as plt
 import numpy as np
-from datetime import datetime
 from config import THEME_COLORS
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
 
 # 配置matplotlib支持中文
-plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'Arial Unicode MS']
-plt.rcParams['axes.unicode_minus'] = False
-
-
-def extract_condition_task_and_handler_from_filename(filename):
-    """
-    从文件名中提取C条件、Task和HandlerIndex
-    例如: 10_19_175258_C3_T1_0.csv -> (C3, T1, H0)
-    """
-    c_match = re.search(r'_C(\d+)_', filename)
-    t_match = re.search(r'_T(\d+)_', filename)
-    h_match = re.search(r'_(\d+)\.csv$', filename)
-
-    condition = f"C{c_match.group(1)}" if c_match else None
-    task = f"T{t_match.group(1)}" if t_match else None
-    handler_index = f"H{h_match.group(1)}" if h_match else None
-
-    return condition, task, handler_index
+Visualizer.setup_matplotlib()
 
 
 def calculate_path_length(df, start_idx, end_idx):
@@ -173,18 +155,21 @@ def analyze_single_csv(file_path):
         return None
 
 
-def load_data(data_root):
+def load_data():
     """
     加载所有参与者的数据
 
     Returns:
         tuple: (data_by_condition, data_by_task, detailed_data)
     """
-    # 检测所有P开头的参与者文件夹
-    all_folders = os.listdir(data_root)
-    participant_folders = sorted([f for f in all_folders
-                                 if os.path.isdir(os.path.join(data_root, f))
-                                 and re.match(r'^P\d+$', f)])
+    data_root = AnalysisConfig.DATA_ROOT
+
+    # 自动检测所有P开头的参与者文件夹
+    participant_folders = DataLoader.get_participant_folders()
+
+    if not participant_folders:
+        print("Error: No participant folders (P01, P02, etc.) found in data directory")
+        return None, None, None
 
     print(f"Loading data...")
     print(f"Found participant folders: {', '.join(participant_folders)}")
@@ -209,7 +194,7 @@ def load_data(data_root):
         # 处理每个CSV文件
         for csv_file in csv_files:
             # 提取条件、Task和HandlerIndex
-            condition, task, handler_index = extract_condition_task_and_handler_from_filename(csv_file)
+            condition, task, handler_index = DataLoader.extract_condition_task_and_handler_from_filename(csv_file)
 
             if condition is None or task is None or handler_index is None:
                 continue
@@ -274,35 +259,6 @@ def load_data(data_root):
     print("=" * 60)
 
     return data_by_condition, data_by_task, detailed_data
-
-
-def adjust_color_brightness(hex_color, factor):
-    """
-    调整颜色的亮度
-    factor > 1.0 会变亮，factor < 1.0 会变暗
-    """
-    # 移除 '#' 符号
-    hex_color = hex_color.lstrip('#')
-    # 将十六进制转换为RGB
-    r, g, b = int(hex_color[0:2], 16), int(hex_color[2:4], 16), int(hex_color[4:6], 16)
-
-    # 调整亮度
-    if factor > 1.0:
-        # 变亮：向255靠近
-        r = int(r + (255 - r) * (factor - 1.0))
-        g = int(g + (255 - g) * (factor - 1.0))
-        b = int(b + (255 - b) * (factor - 1.0))
-    else:
-        # 变暗：直接乘以因子
-        r = int(r * factor)
-        g = int(g * factor)
-        b = int(b * factor)
-
-    # 确保值在0-255之间
-    r, g, b = max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))
-
-    # 转换回十六进制
-    return f'#{r:02x}{g:02x}{b:02x}'
 
 
 def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp):
@@ -604,47 +560,39 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
 
     # 保存图表
     output_file = os.path.join(output_dir, f"first_valid_entry_{timestamp}.png")
-    plt.savefig(output_file, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"Plot saved to: {output_file}")
+    Visualizer.save_figure(output_file, dpi=300)
 
 
 def analyze_first_valid_entry():
     """
     主分析函数
     """
-    # 时间戳
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 生成时间戳
+    timestamp = AnalysisConfig.get_timestamp()
 
-    # 数据文件夹路径
-    data_root = r"E:\ExperimentData\DataLogger"
-    output_dir = os.path.join("output", "first_valid_entry")
+    # 创建路径管理器
+    path_manager = PathManager("first_valid_entry")
+    output_dir = path_manager.create_output_dir()
 
-    # 创建输出文件夹
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
-        print(f"Created output directory: {output_dir}")
+    print(f"Analysis timestamp: {timestamp}")
 
     # 检查数据文件夹是否存在
-    if not os.path.exists(data_root):
-        print(f"Error: Data folder not found: {data_root}")
+    if not PathManager.check_data_root():
         return
 
     # 加载数据
-    data_by_condition, data_by_task, detailed_data = load_data(data_root)
+    data_by_condition, data_by_task, detailed_data = load_data()
 
     # 检查是否有数据
-    if all(len(data_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
+    if data_by_condition is None or all(len(data_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
         print("Error: No data found")
         return
 
     # 保存详细CSV
     print("\nSaving detailed CSV...")
     detailed_df = pd.DataFrame(detailed_data)
-    detailed_csv_path = os.path.join(output_dir, f"first_valid_entry_{timestamp}_detailed.csv")
-    detailed_df.to_csv(detailed_csv_path, index=False, encoding='utf-8-sig')
-    print(f"Detailed CSV saved to: {detailed_csv_path}")
+    detailed_csv_path = path_manager.get_csv_path("first_valid_entry", timestamp, suffix="detailed")
+    CSVExporter.save_dataframe(detailed_df, detailed_csv_path)
 
     # 生成汇总数据
     print("\nGenerating summary CSV...")
@@ -721,16 +669,14 @@ def analyze_first_valid_entry():
             })
 
     summary_df = pd.DataFrame(summary_data)
-    summary_csv_path = os.path.join(output_dir, f"first_valid_entry_{timestamp}_summary.csv")
-    summary_df.to_csv(summary_csv_path, index=False, encoding='utf-8-sig')
-    print(f"Summary CSV saved to: {summary_csv_path}")
+    summary_csv_path = path_manager.get_csv_path("first_valid_entry", timestamp, suffix="summary")
+    CSVExporter.save_dataframe(summary_df, summary_csv_path)
 
     # 绘制图表
-    print("\nGenerating plot...")
+    print("\nGenerating visualization chart...")
     plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
-
-    print("\nAnalysis completed!")
 
 
 if __name__ == "__main__":
     analyze_first_valid_entry()
+    print("\nAnalysis completed!")
