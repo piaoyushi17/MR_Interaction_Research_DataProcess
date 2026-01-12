@@ -8,54 +8,36 @@
 
 import os
 import pandas as pd
-import re
 import numpy as np
-from collections import defaultdict
-from datetime import datetime
 import matplotlib.pyplot as plt
-import seaborn as sns
 from config import THEME_COLORS
-
-
-def extract_info_from_filename(filename):
-    """
-    从文件名中提取参与者和条件信息
-    例如: 10_19_175258_C3_T1_0.csv -> (C3, participant)
-    """
-    match = re.search(r'_C(\d+)_', filename)
-    condition = f"C{match.group(1)}" if match else None
-    return condition
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
 
 
 def analyze_slider_accuracy():
     """分析slider调节精度的主函数"""
 
     # 生成时间戳
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = AnalysisConfig.get_timestamp()
 
-    # 数据文件夹路径
-    data_root = r"E:\ExperimentData\DataLogger"
-
-    # 创建输出文件夹
-    output_dir = os.path.join("output", "slider_accuracy")
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
+    # 创建路径管理器
+    path_manager = PathManager("slider_accuracy")
+    output_dir = path_manager.create_output_dir()
 
     print(f"Analysis timestamp: {timestamp}")
 
-    # 检查文件夹是否存在
-    if not os.path.exists(data_root):
-        print(f"Error: Data folder not found: {data_root}")
+    # 检查数据文件夹是否存在
+    if not PathManager.check_data_root():
         return
 
+    # 数据文件夹路径
+    data_root = AnalysisConfig.DATA_ROOT
+
     # 自动检测所有P开头的参与者文件夹
-    all_folders = os.listdir(data_root)
-    participant_folders = sorted([f for f in all_folders
-                                  if os.path.isdir(os.path.join(data_root, f))
-                                  and re.match(r'^P\d+$', f)])
+    participant_folders = DataLoader.get_participant_folders()
 
     if not participant_folders:
-        print("Error: No participant folders found")
+        print("Error: No participant folders (P01, P02, etc.) found in data directory")
         return
 
     print("Starting slider accuracy analysis...")
@@ -76,7 +58,7 @@ def analyze_slider_accuracy():
 
         for csv_file in csv_files:
             # 提取条件
-            condition = extract_info_from_filename(csv_file)
+            condition = DataLoader.extract_condition_from_filename(csv_file)
 
             if condition is None:
                 print(f"  Warning: Cannot extract condition from: {csv_file}")
@@ -149,10 +131,9 @@ def analyze_slider_accuracy():
     print("Saving original data (with all data points)...")
     print("=" * 60)
 
-    csv_filename = f"{file_prefix}.csv"
-    csv_path = os.path.join(output_dir, csv_filename)
-    results_df.to_csv(csv_path, index=False, encoding='utf-8-sig')
-    print(f"CSV saved to: {csv_path}")
+    # 原始数据不加后缀
+    csv_path = os.path.join(output_dir, f"slider_accuracy_{timestamp}.csv")
+    CSVExporter.save_dataframe(results_df, csv_path)
 
     # 创建螺旋线可视化（原始数据）
     print("Generating spiral visualization (original data)...")
@@ -166,16 +147,12 @@ def analyze_slider_accuracy():
     # 使用IQR方法检测离群值
     results_no_outliers = remove_outliers_by_condition(results_df)
 
-    csv_filename_no_outliers = f"{file_prefix}_no_outliers.csv"
-    csv_path_no_outliers = os.path.join(output_dir, csv_filename_no_outliers)
-    results_no_outliers.to_csv(csv_path_no_outliers, index=False, encoding='utf-8-sig')
-    print(f"CSV saved to: {csv_path_no_outliers}")
+    csv_path_no_outliers = path_manager.get_csv_path("slider_accuracy", timestamp, suffix="no_outliers")
+    CSVExporter.save_dataframe(results_no_outliers, csv_path_no_outliers)
 
     # 创建螺旋线可视化（剔除离群数据）
     print("Generating spiral visualization (without outliers)...")
     create_spiral_visualization(results_no_outliers, output_dir, file_prefix, suffix="_no_outliers")
-
-    print("\nAnalysis completed!")
 
 
 def remove_outliers_by_condition(results_df):
@@ -400,12 +377,9 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
     # 保存图表
     png_filename = f"{file_prefix}{suffix}.png"
     png_path = os.path.join(output_dir, png_filename)
-    plt.savefig(png_path, dpi=300, bbox_inches='tight', facecolor='white')
-    print(f"PNG saved to: {png_path}")
-
-    # 显示图表
-    plt.show()
+    Visualizer.save_figure(png_path, dpi=300)
 
 
 if __name__ == "__main__":
     analyze_slider_accuracy()
+    print("\nAnalysis completed!")
