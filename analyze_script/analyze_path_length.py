@@ -6,29 +6,13 @@
 
 import os
 import pandas as pd
-import re
 import matplotlib.pyplot as plt
 import numpy as np
-from datetime import datetime
 from config import THEME_COLORS
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
 
 # 配置matplotlib支持中文
-plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'Arial Unicode MS']
-plt.rcParams['axes.unicode_minus'] = False
-
-
-def extract_condition_and_handler_from_filename(filename):
-    """
-    从文件名中提取C条件和HandlerIndex
-    例如: 10_19_175258_C3_T1_0.csv -> (C3, H0)
-    """
-    c_match = re.search(r'_C(\d+)_', filename)
-    h_match = re.search(r'_(\d+)\.csv$', filename)
-
-    condition = f"C{c_match.group(1)}" if c_match else None
-    handler_index = f"H{h_match.group(1)}" if h_match else None
-
-    return condition, handler_index
+Visualizer.setup_matplotlib()
 
 
 def calculate_path_lengths(df):
@@ -94,7 +78,7 @@ def calculate_path_lengths(df):
     return total_path, effective_path, ineffective_path
 
 
-def load_path_data(data_root):
+def load_path_data():
     """
     加载所有参与者的路径长度数据
 
@@ -104,11 +88,14 @@ def load_path_data(data_root):
                - path_by_handler: {(Condition, HandlerIndex): [(total, effective, ineffective), ...]}
                - detailed_data: 详细数据列表用于CSV输出
     """
-    # 检测所有P开头的参与者文件夹
-    all_folders = os.listdir(data_root)
-    participant_folders = sorted([f for f in all_folders
-                                 if os.path.isdir(os.path.join(data_root, f))
-                                 and re.match(r'^P\d+$', f)])
+    data_root = AnalysisConfig.DATA_ROOT
+
+    # 自动检测所有P开头的参与者文件夹
+    participant_folders = DataLoader.get_participant_folders()
+
+    if not participant_folders:
+        print("Error: No participant folders (P01, P02, etc.) found in data directory")
+        return None, None, None
 
     print(f"Loading path length data...")
     print(f"Found participant folders: {', '.join(participant_folders)}")
@@ -130,7 +117,7 @@ def load_path_data(data_root):
         # 处理每个CSV文件
         for csv_file in csv_files:
             # 提取条件和HandlerIndex
-            condition, handler_index = extract_condition_and_handler_from_filename(csv_file)
+            condition, handler_index = DataLoader.extract_condition_and_handler_from_filename(csv_file)
 
             if condition is None or handler_index is None:
                 continue
@@ -370,47 +357,39 @@ def plot_path_lengths(path_by_condition, path_by_handler, output_dir, timestamp)
 
     # 保存图表
     output_file = os.path.join(output_dir, f"path_length_{timestamp}.png")
-    plt.savefig(output_file, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"Path length plot saved to: {output_file}")
+    Visualizer.save_figure(output_file, dpi=300)
 
 
 def analyze_path_lengths():
     """
     主分析函数
     """
-    # 时间戳
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 生成时间戳
+    timestamp = AnalysisConfig.get_timestamp()
 
-    # 数据文件夹路径
-    data_root = r"E:\ExperimentData\DataLogger"
-    output_dir = os.path.join("output", "path_length")
+    # 创建路径管理器
+    path_manager = PathManager("path_length")
+    output_dir = path_manager.create_output_dir()
 
-    # 创建输出文件夹
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
-        print(f"Created output directory: {output_dir}")
+    print(f"Analysis timestamp: {timestamp}")
 
     # 检查数据文件夹是否存在
-    if not os.path.exists(data_root):
-        print(f"Error: Data folder not found: {data_root}")
+    if not PathManager.check_data_root():
         return
 
     # 加载路径数据
-    path_by_condition, path_by_handler, detailed_data = load_path_data(data_root)
+    path_by_condition, path_by_handler, detailed_data = load_path_data()
 
     # 检查是否有数据
-    if all(len(path_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
+    if path_by_condition is None or all(len(path_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
         print("Error: No path data found")
         return
 
     # 保存详细CSV
     print("\nSaving detailed CSV...")
     detailed_df = pd.DataFrame(detailed_data)
-    detailed_csv_path = os.path.join(output_dir, f"path_length_{timestamp}_detailed.csv")
-    detailed_df.to_csv(detailed_csv_path, index=False, encoding='utf-8-sig')
-    print(f"Detailed CSV saved to: {detailed_csv_path}")
+    detailed_csv_path = path_manager.get_csv_path("path_length", timestamp, suffix="detailed")
+    CSVExporter.save_dataframe(detailed_df, detailed_csv_path)
 
     # 生成汇总数据
     print("\nGenerating summary CSV...")
@@ -471,16 +450,14 @@ def analyze_path_lengths():
             })
 
     summary_df = pd.DataFrame(summary_data)
-    summary_csv_path = os.path.join(output_dir, f"path_length_{timestamp}_summary.csv")
-    summary_df.to_csv(summary_csv_path, index=False, encoding='utf-8-sig')
-    print(f"Summary CSV saved to: {summary_csv_path}")
+    summary_csv_path = path_manager.get_csv_path("path_length", timestamp, suffix="summary")
+    CSVExporter.save_dataframe(summary_df, summary_csv_path)
 
     # 绘制路径长度统计图
-    print("\nGenerating path length plot...")
+    print("\nGenerating visualization chart...")
     plot_path_lengths(path_by_condition, path_by_handler, output_dir, timestamp)
-
-    print("\nAnalysis completed!")
 
 
 if __name__ == "__main__":
     analyze_path_lengths()
+    print("\nAnalysis completed!")
