@@ -6,34 +6,18 @@
 
 import os
 import pandas as pd
-import re
 import matplotlib.pyplot as plt
 import numpy as np
 import warnings
-from datetime import datetime
 from scipy import interpolate
 from config import THEME_COLORS
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer
 
 # 配置matplotlib支持中文
-plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'Arial Unicode MS']
-plt.rcParams['axes.unicode_minus'] = False
+Visualizer.setup_matplotlib()
 
 
-def extract_condition_and_handler_from_filename(filename):
-    """
-    从文件名中提取C条件和HandlerIndex
-    例如: 10_19_175258_C3_T1_0.csv -> (C3, H0)
-    """
-    c_match = re.search(r'_C(\d+)_', filename)
-    h_match = re.search(r'_(\d+)\.csv$', filename)
-
-    condition = f"C{c_match.group(1)}" if c_match else None
-    handler_index = f"H{h_match.group(1)}" if h_match else None
-
-    return condition, handler_index
-
-
-def load_trajectory_data(data_root):
+def load_trajectory_data():
     """
     加载所有参与者的轨迹数据
 
@@ -44,11 +28,14 @@ def load_trajectory_data(data_root):
                - target_entries_by_condition: {Condition: [list of target entry counts]}
                - target_entries_by_handler: {(Condition, HandlerIndex): [list of target entry counts]}
     """
-    # 检测所有P开头的参与者文件夹
-    all_folders = os.listdir(data_root)
-    participant_folders = sorted([f for f in all_folders
-                                 if os.path.isdir(os.path.join(data_root, f))
-                                 and re.match(r'^P\d+$', f)])
+    data_root = AnalysisConfig.DATA_ROOT
+
+    # 自动检测所有P开头的参与者文件夹
+    participant_folders = DataLoader.get_participant_folders()
+
+    if not participant_folders:
+        print("Error: No participant folders (P01, P02, etc.) found in data directory")
+        return None, None, None, None
 
     print(f"Loading trajectory data...")
     print(f"Found participant folders: {', '.join(participant_folders)}")
@@ -72,7 +59,7 @@ def load_trajectory_data(data_root):
         # 处理每个CSV文件
         for csv_file in csv_files:
             # 提取条件和HandlerIndex
-            condition, handler_index = extract_condition_and_handler_from_filename(csv_file)
+            condition, handler_index = DataLoader.extract_condition_and_handler_from_filename(csv_file)
 
             if condition is None or handler_index is None:
                 continue
@@ -224,13 +211,14 @@ def get_mean_trajectory_and_band(trajectory_list, max_time=30.0, step=0.01):
     return common_time, mean_traj, sem_traj
 
 
-def plot_refined_trajectories(trajectories, output_dir):
+def plot_refined_trajectories(trajectories, output_dir, timestamp):
     """
     绘制优化后的轨迹图：均值线 + 阴影带
 
     Args:
         trajectories: 按Condition分组的轨迹数据
         output_dir: 输出文件夹
+        timestamp: 时间戳
     """
     fig, axes = plt.subplots(1, 3, figsize=(18, 6), sharey=True)
     conditions = ['C1', 'C2', 'C3']
@@ -285,21 +273,18 @@ def plot_refined_trajectories(trajectories, output_dir):
     plt.tight_layout()
 
     # 保存
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     save_path = os.path.join(output_dir, f"trajectory_refined_{timestamp}.png")
-    plt.savefig(save_path, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"Refined trajectory plot saved to: {save_path}")
+    Visualizer.save_figure(save_path, dpi=300)
 
 
-def plot_single_chart_three_conditions(trajectories, output_dir):
+def plot_single_chart_three_conditions(trajectories, output_dir, timestamp):
     """
     在一个图中用3条均值轨迹展示C1/C2/C3的所有用户数据
 
     Args:
         trajectories: 按Condition分组的轨迹数据
         output_dir: 输出文件夹
+        timestamp: 时间戳
     """
     fig, ax = plt.subplots(1, 1, figsize=(10, 6))
     conditions = ['C1', 'C2', 'C3']
@@ -343,21 +328,18 @@ def plot_single_chart_three_conditions(trajectories, output_dir):
     plt.tight_layout()
 
     # 保存
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     save_path = os.path.join(output_dir, f"trajectory_single_chart_{timestamp}.png")
-    plt.savefig(save_path, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"Single chart trajectory plot saved to: {save_path}")
+    Visualizer.save_figure(save_path, dpi=300)
 
 
-def plot_trajectories_by_condition(trajectories, output_dir):
+def plot_trajectories_by_condition(trajectories, output_dir, timestamp):
     """
     绘制按Condition分组的轨迹图（3个子图）
 
     Args:
         trajectories: 轨迹数据字典
         output_dir: 输出文件夹
+        timestamp: 时间戳
     """
     # 创建图表
     fig, axes = plt.subplots(1, 3, figsize=(18, 6), sharey=True)
@@ -409,15 +391,11 @@ def plot_trajectories_by_condition(trajectories, output_dir):
     plt.tight_layout()
 
     # 保存图表
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_file = os.path.join(output_dir, f"trajectory_by_condition_{timestamp}.png")
-    plt.savefig(output_file, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"\nTrajectory plot (by Condition) saved to: {output_file}")
+    Visualizer.save_figure(output_file, dpi=300)
 
 
-def plot_trajectories_grid_3x3(trajectories_by_handler, output_dir):
+def plot_trajectories_grid_3x3(trajectories_by_handler, output_dir, timestamp):
     """
     绘制3×3网格布局的轨迹图（9个子图）
     行：C1, C2, C3
@@ -426,6 +404,7 @@ def plot_trajectories_grid_3x3(trajectories_by_handler, output_dir):
     Args:
         trajectories_by_handler: 按(Condition, HandlerIndex)分组的轨迹数据
         output_dir: 输出文件夹
+        timestamp: 时间戳
     """
     # 创建3×3网格
     fig, axes = plt.subplots(3, 3, figsize=(18, 15), sharex=True, sharey=True)
@@ -472,15 +451,11 @@ def plot_trajectories_grid_3x3(trajectories_by_handler, output_dir):
     plt.tight_layout()
 
     # 保存图表
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_file = os.path.join(output_dir, f"trajectory_grid_3x3_{timestamp}.png")
-    plt.savefig(output_file, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"Trajectory plot (3×3 Grid) saved to: {output_file}")
+    Visualizer.save_figure(output_file, dpi=300)
 
 
-def plot_trajectories_by_rows(trajectories_by_handler, output_dir):
+def plot_trajectories_by_rows(trajectories_by_handler, output_dir, timestamp):
     """
     绘制3行布局的轨迹图（每行3个子图）
     每行代表一个Condition，包含3个HandlerIndex
@@ -488,6 +463,7 @@ def plot_trajectories_by_rows(trajectories_by_handler, output_dir):
     Args:
         trajectories_by_handler: 按(Condition, HandlerIndex)分组的轨迹数据
         output_dir: 输出文件夹
+        timestamp: 时间戳
     """
     # 创建3行×3列的子图
     fig, axes = plt.subplots(3, 3, figsize=(20, 12), sharex=True, sharey=True)
@@ -542,17 +518,19 @@ def plot_trajectories_by_rows(trajectories_by_handler, output_dir):
     plt.tight_layout()
 
     # 保存图表
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_file = os.path.join(output_dir, f"trajectory_by_rows_{timestamp}.png")
-    plt.savefig(output_file, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"Trajectory plot (3 Rows) saved to: {output_file}")
+    Visualizer.save_figure(output_file, dpi=300)
 
 
-def plot_target_entries_count(target_entries_by_condition, target_entries_by_handler, output_dir):
+def plot_target_entries_count(target_entries_by_condition, target_entries_by_handler, output_dir, timestamp):
     """
     绘制目标进入次数统计图 (带误差线)
+
+    Args:
+        target_entries_by_condition: 按Condition分组的目标进入次数数据
+        target_entries_by_handler: 按(Condition, HandlerIndex)分组的目标进入次数数据
+        output_dir: 输出文件夹
+        timestamp: 时间戳
     """
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
     conditions = ['C1', 'C2', 'C3']
@@ -648,65 +626,60 @@ def plot_target_entries_count(target_entries_by_condition, target_entries_by_han
     plt.tight_layout()
 
     # 保存图表
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_file = os.path.join(output_dir, f"target_entries_count_with_errorbars_{timestamp}.png")
-    plt.savefig(output_file, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"Target entries count plot (with Error Bars) saved to: {output_file}")
+    Visualizer.save_figure(output_file, dpi=300)
 
 
 def analyze_trajectories():
     """
     主分析函数
     """
-    # 数据文件夹路径
-    data_root = r"E:\ExperimentData\DataLogger"
-    output_dir = os.path.join("output", "trajectory")
+    # 生成时间戳
+    timestamp = AnalysisConfig.get_timestamp()
 
-    # 创建输出文件夹
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
+    # 创建路径管理器
+    path_manager = PathManager("trajectory")
+    output_dir = path_manager.create_output_dir()
+
+    print(f"Analysis timestamp: {timestamp}")
 
     # 检查数据文件夹是否存在
-    if not os.path.exists(data_root):
-        print(f"Error: Data folder not found: {data_root}")
+    if not PathManager.check_data_root():
         return
 
     # 加载轨迹数据
-    trajectories_by_condition, trajectories_by_handler, target_entries_by_condition, target_entries_by_handler = load_trajectory_data(data_root)
+    trajectories_by_condition, trajectories_by_handler, target_entries_by_condition, target_entries_by_handler = load_trajectory_data()
 
     # 检查是否有数据
-    if all(len(trajectories_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
+    if trajectories_by_condition is None or all(len(trajectories_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
         print("Error: No trajectory data found")
         return
 
     # 绘制单图三条轨迹（C1/C2/C3在一个图中）
     print("\nGenerating single chart with three conditions...")
-    plot_single_chart_three_conditions(trajectories_by_condition, output_dir)
+    plot_single_chart_three_conditions(trajectories_by_condition, output_dir, timestamp)
 
     # 绘制优化版轨迹图（均值 + 误差带）
     print("\nGenerating refined trajectory plot (Mean + SEM)...")
-    plot_refined_trajectories(trajectories_by_condition, output_dir)
+    plot_refined_trajectories(trajectories_by_condition, output_dir, timestamp)
 
     # 绘制按Condition分组的图表（3个子图 - 所有原始轨迹）
     print("\nGenerating trajectory plot by Condition...")
-    plot_trajectories_by_condition(trajectories_by_condition, output_dir)
+    plot_trajectories_by_condition(trajectories_by_condition, output_dir, timestamp)
 
     # 绘制3×3网格布局
     print("\nGenerating 3×3 grid trajectory plot...")
-    plot_trajectories_grid_3x3(trajectories_by_handler, output_dir)
+    plot_trajectories_grid_3x3(trajectories_by_handler, output_dir, timestamp)
 
     # 绘制3行布局
     print("\nGenerating 3-row trajectory plot...")
-    plot_trajectories_by_rows(trajectories_by_handler, output_dir)
+    plot_trajectories_by_rows(trajectories_by_handler, output_dir, timestamp)
 
     # 绘制目标进入次数统计图
     print("\nGenerating target entries count plot...")
-    plot_target_entries_count(target_entries_by_condition, target_entries_by_handler, output_dir)
-
-    print("\nAll analyses completed!")
+    plot_target_entries_count(target_entries_by_condition, target_entries_by_handler, output_dir, timestamp)
 
 
 if __name__ == "__main__":
     analyze_trajectories()
+    print("\nAnalysis completed!")
