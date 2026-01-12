@@ -5,26 +5,13 @@
 
 import os
 import pandas as pd
-import re
 from collections import defaultdict
 import matplotlib.pyplot as plt
-import numpy as np
-from datetime import datetime
 from config import THEME_COLORS
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
 
 # 配置matplotlib支持中文
-plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'Arial Unicode MS']
-plt.rcParams['axes.unicode_minus'] = False
-
-
-def extract_condition_from_filename(filename):
-    """
-    从文件名中提取C条件
-    例如: 10_19_175258_C3_T1_0.csv -> C3
-    """
-    c_match = re.search(r'_C(\d+)_', filename)
-    condition = f"C{c_match.group(1)}" if c_match else None
-    return condition
+Visualizer.setup_matplotlib()
 
 
 def create_visualization(summary_df, output_dir, file_prefix):
@@ -97,41 +84,39 @@ def create_visualization(summary_df, output_dir, file_prefix):
     # 保存图表
     png_filename = f"{file_prefix}.png"
     output_image = os.path.join(output_dir, png_filename)
-    plt.savefig(output_image, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    print(f"PNG saved to: {output_image}")
+    Visualizer.save_figure(output_image, dpi=300)
 
 
 def analyze_switch_data():
     """
     分析切换数据的主函数
     """
-    # 时间戳
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 生成时间戳
+    timestamp = AnalysisConfig.get_timestamp()
 
-    # 数据文件夹路径
-    data_root = r"E:\ExperimentData\DataLogger"
-    output_dir = os.path.join("output", "switch_time")
+    # 创建路径管理器
+    path_manager = PathManager("switch_time")
+    output_dir = path_manager.create_output_dir()
 
-    # 创建输出文件夹
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
+    print(f"Analysis timestamp: {timestamp}")
 
     # 检查数据文件夹是否存在
-    if not os.path.exists(data_root):
-        print(f"Error: Data folder not found: {data_root}")
+    if not PathManager.check_data_root():
         return
+
+    # 数据文件夹路径
+    data_root = AnalysisConfig.DATA_ROOT
 
     # 存储数据结构
     condition_switch_times = defaultdict(list)  # {Condition: [所有切换时间]}
     condition_switch_counts = defaultdict(list)  # {Condition: [每个CSV的切换次数]}
 
-    # 自动检测所有P开头的参与者文件夹（只匹配P##格式，不包含副本等）
-    all_folders = os.listdir(data_root)
-    participant_folders = sorted([f for f in all_folders
-                                 if os.path.isdir(os.path.join(data_root, f))
-                                 and re.match(r'^P\d+$', f)])
+    # 自动检测所有P开头的参与者文件夹
+    participant_folders = DataLoader.get_participant_folders()
+
+    if not participant_folders:
+        print("Error: No participant folders (P01, P02, etc.) found in data directory")
+        return
 
     print(f"Starting data analysis...")
     print(f"Found participant folders: {', '.join(participant_folders)}")
@@ -152,7 +137,7 @@ def analyze_switch_data():
         # 处理每个CSV文件
         for csv_file in csv_files:
             # 提取条件
-            condition = extract_condition_from_filename(csv_file)
+            condition = DataLoader.extract_condition_from_filename(csv_file)
 
             if condition is None:
                 print(f"  Warning: Cannot extract condition from: {csv_file}")
@@ -208,12 +193,10 @@ def analyze_switch_data():
 
     # 保存详细结果到CSV
     if detailed_results:
-        detailed_csv_filename = f"{file_prefix}_detailed.csv"
-        detailed_output_file = os.path.join(output_dir, detailed_csv_filename)
+        detailed_output_file = path_manager.get_csv_path("switch_analysis", timestamp, suffix="detailed")
         detailed_df = pd.DataFrame(detailed_results)
-        detailed_df = detailed_df.sort_values(['Participant', 'Condition'])
-        detailed_df.to_csv(detailed_output_file, index=False, encoding='utf-8-sig')
-        print(f"\nDetailed CSV saved to: {detailed_output_file}")
+        CSVExporter.save_dataframe(detailed_df, detailed_output_file,
+                                   sort_columns=['Participant', 'Condition'])
 
     # 计算汇总统计
     summary_results = []
@@ -244,21 +227,17 @@ def analyze_switch_data():
         print(f"  Sample count (CSVs): {len(switch_counts)}")
 
     # 保存汇总结果到CSV
-    summary_csv_filename = f"{file_prefix}_summary.csv"
-    summary_output_file = os.path.join(output_dir, summary_csv_filename)
+    summary_output_file = path_manager.get_csv_path("switch_analysis", timestamp, suffix="summary")
     summary_df = pd.DataFrame(summary_results)
-    summary_df.to_csv(summary_output_file, index=False, encoding='utf-8-sig')
+    CSVExporter.save_dataframe(summary_df, summary_output_file)
 
     print("\n" + "=" * 60)
-    print(f"Summary CSV saved to: {summary_output_file}")
-    print("=" * 60)
 
     # 生成可视化图表
-    print("\nGenerating visualization chart...")
+    print("Generating visualization chart...")
     create_visualization(summary_df, output_dir, file_prefix)
-
-    print("\nAnalysis completed!")
 
 
 if __name__ == "__main__":
     analyze_switch_data()
+    print("\nAnalysis completed!")
