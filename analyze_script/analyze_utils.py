@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 class AnalysisConfig:
     """分析配置管理"""
     DATA_ROOT = r"E:\ExperimentData\DataLogger"
-    OUTPUT_ROOT = "output"
+    OUTPUT_ROOT = r"E:\DataProcess\output"
 
     # 是否显示matplotlib交互式窗口（弹出图片）
     # True: 运行后会弹出图片窗口，可以交互式查看、缩放、保存
