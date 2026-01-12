@@ -244,7 +244,7 @@ def create_visualization(summary_df, output_dir, file_prefix):
     # 保存图表
     png_filename = f"{file_prefix}.png"
     output_image = os.path.join(output_dir, png_filename)
-    Visualizer.save_figure(output_image, dpi=300, show=True)
+    Visualizer.save_figure(output_image, dpi=300)
 
 
 def analyze_data():

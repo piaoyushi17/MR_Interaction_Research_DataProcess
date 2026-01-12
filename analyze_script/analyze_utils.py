@@ -16,6 +16,11 @@ class AnalysisConfig:
     DATA_ROOT = r"E:\ExperimentData\DataLogger"
     OUTPUT_ROOT = "output"
 
+    # 是否显示matplotlib交互式窗口（弹出图片）
+    # True: 运行后会弹出图片窗口，可以交互式查看、缩放、保存
+    # False: 只保存图片到文件，不显示窗口
+    SHOW_PLOTS = False
+
     @staticmethod
     def get_timestamp():
         """生成时间戳"""
@@ -199,17 +204,22 @@ class Visualizer:
         return f'#{r:02x}{g:02x}{b:02x}'
 
     @staticmethod
-    def save_figure(output_path, dpi=300, show=True):
+    def save_figure(output_path, dpi=300, show=None):
         """
         保存当前matplotlib图表
 
         Args:
             output_path: 输出文件路径
             dpi: 图像分辨率
-            show: 是否显示图表
+            show: 是否显示图表（None则使用AnalysisConfig.SHOW_PLOTS配置）
         """
         plt.savefig(output_path, dpi=dpi, bbox_inches='tight', facecolor='white')
         print(f"PNG saved to: {output_path}")
+
+        # 如果没有指定show参数，使用配置文件的设置
+        if show is None:
+            show = AnalysisConfig.SHOW_PLOTS
+
         if show:
             plt.show()
 
