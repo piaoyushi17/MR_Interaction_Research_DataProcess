@@ -286,9 +286,25 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
     # ===== 左图：所有条件在同一圆心 =====
     ax_combined = fig.add_subplot(141, projection='polar')
 
+    # 先绘制0.025参考圆（灰色虚线）
+    circle_theta = np.linspace(0, 2 * np.pi, 100)
+    reference_r = np.full(100, 0.025)
+    ax_combined.plot(circle_theta, reference_r, color='gray', linestyle='--',
+                    linewidth=1.5, alpha=0.7, label='Target (0.025)', zorder=1)
+
+    # 统计所有条件的圈内外点数
+    total_inside = 0
+    total_outside = 0
+
     for idx, condition in enumerate(conditions):
         errors = condition_data[condition]
         n_points = len(errors)
+
+        # 统计圈内外点数
+        inside = np.sum(errors <= 0.025)
+        outside = np.sum(errors > 0.025)
+        total_inside += inside
+        total_outside += outside
 
         # 为每个点计算角度（均匀分布，所有条件都从0°开始）
         theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
@@ -298,7 +314,7 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
 
         # 绘制螺旋线
         ax_combined.plot(theta, r, 'o-', label=condition, color=colors[idx],
-                        linewidth=2, markersize=6, alpha=0.7)
+                        linewidth=2, markersize=6, alpha=0.7, zorder=2)
 
         # 标注最远的点
         max_idx = np.argmax(errors)
@@ -317,6 +333,12 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
                           fontsize=14, fontweight='bold', pad=20)
     ax_combined.legend(loc='upper right', bbox_to_anchor=(1.2, 1.1), fontsize=11)
 
+    # 在图下方添加统计信息
+    ax_combined.text(0.5, -0.15, f'Inside: {total_inside} | Outside: {total_outside}',
+                    transform=ax_combined.transAxes, fontsize=11, ha='center',
+                    fontweight='bold', bbox=dict(boxstyle='round,pad=0.5',
+                    facecolor='lightgray', alpha=0.5))
+
     # ===== 右图：条件分开，水平排列 =====
     n_conditions = len(conditions)
 
@@ -328,6 +350,10 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
         n_points = len(errors)
         max_r_condition = errors.max()
 
+        # 统计圈内外点数
+        inside = np.sum(errors <= 0.025)
+        outside = np.sum(errors > 0.025)
+
         # 角度均匀分布
         theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
         r = errors
@@ -336,6 +362,11 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
         circle_theta = np.linspace(0, 2 * np.pi, 100)
         circle_r = np.full(100, max_r_condition)
         ax.fill(circle_theta, circle_r, color=colors[idx], alpha=0.15)
+
+        # 绘制0.025参考圆（灰色虚线）
+        reference_r = np.full(100, 0.025)
+        ax.plot(circle_theta, reference_r, color='gray', linestyle='--',
+               linewidth=1.5, alpha=0.7, label='Target (0.025)')
 
         # 绘制螺旋线
         ax.plot(theta, r, 'o-', color=colors[idx], linewidth=2, markersize=6, alpha=0.8)
@@ -357,6 +388,12 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
         ax.set_ylim(0, max_radius_overall)
 
         ax.set_title(f'{condition}', fontsize=14, fontweight='bold', pad=15)
+
+        # 在图下方添加统计信息
+        ax.text(0.5, -0.15, f'Inside: {inside} | Outside: {outside}',
+                transform=ax.transAxes, fontsize=11, ha='center',
+                fontweight='bold', bbox=dict(boxstyle='round,pad=0.5',
+                facecolor='lightgray', alpha=0.5))
 
     plt.tight_layout()
 
