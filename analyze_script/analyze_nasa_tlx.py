@@ -86,26 +86,62 @@ def analyze_nasa_tlx():
     print("\n按模式统计NASA-TLX各维度平均分：")
     print("-" * 60)
 
+    # 用于生成txt文件的内容
+    txt_lines = []
+    txt_lines.append("=" * 70)
+    txt_lines.append("NASA-TLX 量表分析结果")
+    txt_lines.append("=" * 70)
+    txt_lines.append(f"分析时间: {AnalysisConfig.get_timestamp()}")
+    txt_lines.append(f"数据来源: 最新的主观量表cleaned文件")
+    txt_lines.append(f"样本数量: 每个模式 {len(df)} 个参与者 × 3 次测量 = {len(df) * 3} 条记录")
+    txt_lines.append("")
+    txt_lines.append("按模式统计NASA-TLX各维度平均分：")
+    txt_lines.append("-" * 70)
+
     results = []
     for mode in ['C1', 'C2', 'C3']:
         mode_data = long_df[long_df['模式'] == mode]
         result = {'模式': mode}
 
-        print(f"\n{mode} (n={len(mode_data)}):")
+        mode_output = f"\n{mode} (n={len(mode_data)}):"
+        print(mode_output)
+        txt_lines.append(mode_output)
+
         for dim_name in ['脑力需求', '体力需求', '时间压力', '绩效', '努力程度', '挫败感']:
             mean_val = mode_data[dim_name].mean()
             std_val = mode_data[dim_name].std()
             result[f'{dim_name}_平均'] = mean_val
             result[f'{dim_name}_标准差'] = std_val
-            print(f"  {dim_name}: {mean_val:.2f} ± {std_val:.2f}")
+
+            dim_output = f"  {dim_name}: {mean_val:.2f} ± {std_val:.2f}"
+            print(dim_output)
+            txt_lines.append(dim_output)
 
         # 计算总体平均分
         dim_cols = ['脑力需求', '体力需求', '时间压力', '绩效', '努力程度', '挫败感']
         overall_mean = mode_data[dim_cols].mean().mean()
         result['总体平均分'] = overall_mean
-        print(f"  总体平均分: {overall_mean:.2f}")
+
+        overall_output = f"  总体平均分: {overall_mean:.2f}"
+        print(overall_output)
+        txt_lines.append(overall_output)
 
         results.append(result)
+
+    # 添加汇总比较
+    txt_lines.append("")
+    txt_lines.append("=" * 70)
+    txt_lines.append("各模式总体平均分对比：")
+    txt_lines.append("-" * 70)
+    for result in results:
+        txt_lines.append(f"  {result['模式']}: {result['总体平均分']:.2f}")
+
+    txt_lines.append("")
+    txt_lines.append("说明：")
+    txt_lines.append("  - 分数范围：0-20分")
+    txt_lines.append("  - 分数越高表示该维度的负荷越大")
+    txt_lines.append("  - 总体平均分 = 六个维度的平均值")
+    txt_lines.append("=" * 70)
 
     # 转换为DataFrame并保存
     results_df = pd.DataFrame(results)
@@ -115,13 +151,19 @@ def analyze_nasa_tlx():
     path_manager.create_output_dir()
     timestamp = AnalysisConfig.get_timestamp()
 
-    # 保存详细结果
+    # 保存汇总CSV
     csv_path = path_manager.get_csv_path('nasa_tlx_by_mode', timestamp, 'summary')
     CSVExporter.save_dataframe(results_df, csv_path)
 
-    # 保存原始长格式数据（可选，用于进一步分析）
+    # 保存详细CSV
     csv_path_detailed = path_manager.get_csv_path('nasa_tlx_by_mode', timestamp, 'detailed')
     CSVExporter.save_dataframe(long_df, csv_path_detailed, sort_columns=['模式'])
+
+    # 保存txt文件
+    txt_path = os.path.join(path_manager.output_dir, f'nasa_tlx_by_mode_{timestamp}_summary.txt')
+    with open(txt_path, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(txt_lines))
+    print(f"TXT saved to: {txt_path}")
 
     print("\n" + "=" * 60)
     print("分析完成！")
