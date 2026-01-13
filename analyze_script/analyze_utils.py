@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 class AnalysisConfig:
     """分析配置管理"""
     DATA_ROOT = r"E:\ExperimentData\DataLogger"
+    EXPERIMENT_DATA_ROOT = r"E:\ExperimentData"
     OUTPUT_ROOT = r"E:\DataProcess\output"
 
     # 是否显示matplotlib交互式窗口（弹出图片）
@@ -106,6 +107,62 @@ class DataLoader:
                                      if os.path.isdir(os.path.join(data_root, f))
                                      and re.match(r'^P\d+$', f)])
         return participant_folders
+
+    @staticmethod
+    def get_latest_file_by_pattern(directory, pattern):
+        """
+        根据文件名模式查找最新的文件（基于文件名中的时间戳）
+
+        Args:
+            directory: 文件所在目录
+            pattern: 文件名模式（正则表达式）
+
+        Returns:
+            最新文件的完整路径，如果没有找到则返回 None
+        """
+        if not os.path.exists(directory):
+            print(f"Error: Directory not found: {directory}")
+            return None
+
+        # 获取所有匹配的文件
+        all_files = os.listdir(directory)
+        matched_files = [f for f in all_files if re.match(pattern, f)]
+
+        if not matched_files:
+            print(f"Error: No files matching pattern '{pattern}' in {directory}")
+            return None
+
+        # 按文件名排序（因为时间戳在文件名中，直接字符串排序即可）
+        matched_files.sort(reverse=True)
+        latest_file = matched_files[0]
+
+        return os.path.join(directory, latest_file)
+
+    @staticmethod
+    def load_latest_subjective_scale():
+        """
+        加载最新的主观量表cleaned数据
+
+        Returns:
+            pandas DataFrame 或 None（如果加载失败）
+        """
+        pattern = r'主观量表_cleaned_\d{8}_\d{6}\.xlsx'
+        latest_file = DataLoader.get_latest_file_by_pattern(
+            AnalysisConfig.EXPERIMENT_DATA_ROOT,
+            pattern
+        )
+
+        if latest_file is None:
+            return None
+
+        print(f"Loading: {latest_file}")
+        try:
+            df = pd.read_excel(latest_file)
+            print(f"Loaded {len(df)} rows, {len(df.columns)} columns")
+            return df
+        except Exception as e:
+            print(f"Error loading file: {e}")
+            return None
 
     @staticmethod
     def extract_condition_from_filename(filename):
