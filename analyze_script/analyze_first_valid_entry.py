@@ -317,20 +317,20 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
 
         y_pos = i * (bar_height + gap_between_bars)
 
-        # Before部分（实心）
+        # Before部分（浅色）
         ax1.barh(y_pos, stats['before_time'], bar_height,
-                color=color, alpha=0.9, edgecolor='black', linewidth=1.5)
-        # After部分（斜纹）
+                color=color, alpha=0.5, edgecolor='black', linewidth=1.5)
+        # After部分（深色）
         ax1.barh(y_pos, stats['after_time'], bar_height,
                 left=stats['before_time'],
-                color=color, alpha=0.9, edgecolor='black', linewidth=1.5, hatch='//')
+                color=color, alpha=1.0, edgecolor='black', linewidth=1.5)
 
-        # 在before部分显示数值
+        # 在before部分显示数值（黑色）
         if stats['before_time'] > 0.5:
             ax1.text(stats['before_time']/2, y_pos,
                     f"{stats['before_time']:.2f}s",
-                    va='center', ha='center', fontsize=11, fontweight='bold', color='white')
-        # 在after部分显示数值
+                    va='center', ha='center', fontsize=11, fontweight='bold', color='black')
+        # 在after部分显示数值（白色）
         if stats['after_time'] > 0.5:
             ax1.text(stats['before_time'] + stats['after_time']/2, y_pos,
                     f"{stats['after_time']:.2f}s",
@@ -363,20 +363,20 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
 
         y_pos = i * (bar_height + gap_between_bars)
 
-        # Before部分（实心）
+        # Before部分（浅色）
         ax2.barh(y_pos, stats['before_path'], bar_height,
-                color=color, alpha=0.9, edgecolor='black', linewidth=1.5)
-        # After部分（斜纹）
+                color=color, alpha=0.5, edgecolor='black', linewidth=1.5)
+        # After部分（深色）
         ax2.barh(y_pos, stats['after_path'], bar_height,
                 left=stats['before_path'],
-                color=color, alpha=0.9, edgecolor='black', linewidth=1.5, hatch='//')
+                color=color, alpha=1.0, edgecolor='black', linewidth=1.5)
 
-        # 在before部分显示数值
+        # 在before部分显示数值（黑色）
         if stats['before_path'] > 0.05:
             ax2.text(stats['before_path']/2, y_pos,
                     f"{stats['before_path']:.2f}",
-                    va='center', ha='center', fontsize=11, fontweight='bold', color='white')
-        # 在after部分显示数值
+                    va='center', ha='center', fontsize=11, fontweight='bold', color='black')
+        # 在after部分显示数值（白色）
         if stats['after_path'] > 0.05:
             ax2.text(stats['before_path'] + stats['after_path']/2, y_pos,
                     f"{stats['after_path']:.2f}",
@@ -439,20 +439,20 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
 
             y_pos = current_y + i * (bar_height_3 + gap_between_bars_3)
 
-            # Before部分（实心）
+            # Before部分（浅色）
             ax3.barh(y_pos, stats['before_time'], bar_height_3,
-                    color=color, alpha=0.9, edgecolor='black', linewidth=1.2)
-            # After部分（斜纹）
+                    color=color, alpha=0.5, edgecolor='black', linewidth=1.2)
+            # After部分（深色）
             ax3.barh(y_pos, stats['after_time'], bar_height_3,
                     left=stats['before_time'],
-                    color=color, alpha=0.9, edgecolor='black', linewidth=1.2, hatch='//')
+                    color=color, alpha=1.0, edgecolor='black', linewidth=1.2)
 
-            # 在before部分显示数值
+            # 在before部分显示数值（黑色）
             if stats['before_time'] > 0.5:
                 ax3.text(stats['before_time']/2, y_pos,
                         f"{stats['before_time']:.1f}s",
-                        va='center', ha='center', fontsize=9, fontweight='bold', color='white')
-            # 在after部分显示数值
+                        va='center', ha='center', fontsize=9, fontweight='bold', color='black')
+            # 在after部分显示数值（白色）
             if stats['after_time'] > 0.5:
                 ax3.text(stats['before_time'] + stats['after_time']/2, y_pos,
                         f"{stats['after_time']:.1f}s",
@@ -494,20 +494,20 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
 
             y_pos = current_y + i * (bar_height_3 + gap_between_bars_3)
 
-            # Before部分（实心）
+            # Before部分（浅色）
             ax4.barh(y_pos, stats['before_path'], bar_height_3,
-                    color=color, alpha=0.9, edgecolor='black', linewidth=1.2)
-            # After部分（斜纹）
+                    color=color, alpha=0.5, edgecolor='black', linewidth=1.2)
+            # After部分（深色）
             ax4.barh(y_pos, stats['after_path'], bar_height_3,
                     left=stats['before_path'],
-                    color=color, alpha=0.9, edgecolor='black', linewidth=1.2, hatch='//')
+                    color=color, alpha=1.0, edgecolor='black', linewidth=1.2)
 
-            # 在before部分显示数值
+            # 在before部分显示数值（黑色）
             if stats['before_path'] > 0.05:
                 ax4.text(stats['before_path']/2, y_pos,
                         f"{stats['before_path']:.2f}",
-                        va='center', ha='center', fontsize=9, fontweight='bold', color='white')
-            # 在after部分显示数值
+                        va='center', ha='center', fontsize=9, fontweight='bold', color='black')
+            # 在after部分显示数值（白色）
             if stats['after_path'] > 0.05:
                 ax4.text(stats['before_path'] + stats['after_path']/2, y_pos,
                         f"{stats['after_path']:.2f}",
@@ -537,8 +537,8 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
     # 添加图例
     from matplotlib.patches import Patch
     legend_elements = [
-        Patch(facecolor='gray', alpha=0.9, edgecolor='black', label='Before (solid)'),
-        Patch(facecolor='gray', alpha=0.9, edgecolor='black', hatch='//', label='After (hatched)')
+        Patch(facecolor='gray', alpha=0.5, edgecolor='black', label='Before (light)'),
+        Patch(facecolor='gray', alpha=1.0, edgecolor='black', label='After (dark)')
     ]
     ax1.legend(handles=legend_elements, fontsize=10, loc='upper right')
     ax2.legend(handles=legend_elements, fontsize=10, loc='upper right')
