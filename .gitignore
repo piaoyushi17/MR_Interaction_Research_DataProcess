@@ -49,3 +49,6 @@ output/
 # OS
 .DS_Store
 Thumbs.db
+
+# Claude Code temporary files
+tmpclaude-*-cwd
