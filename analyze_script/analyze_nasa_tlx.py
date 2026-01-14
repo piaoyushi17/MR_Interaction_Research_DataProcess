@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """
 分析NASA-TLX量表数据
-统计各模式（C1/C2/C3）的NASA量表平均分
-并进行统计检验（正态性检验、ANOVA/Friedman检验、事后检验）
+1. 统计各模式（C1/C2/C3）的NASA量表6维度平均分，并进行统计检验
+2. 针对NASA-TLX的每个维度（脑力需求、体力需求、时间压力、绩效、努力程度、挫败感）
+   分别进行C1/C2/C3的显著性检验（正态性检验、ANOVA/Friedman检验、事后检验）
 """
 
 import pandas as pd
@@ -112,13 +113,20 @@ def analyze_nasa_tlx():
     txt_lines.append(f"样本数量: {len(df)} 个被试")
     txt_lines.append("")
 
-    # ========== 1. 描述性统计 ==========
+    # ========== 一、6维度平均分的显著性检验 ==========
     print("\n" + "=" * 70)
-    print("1. 描述性统计")
+    print("一、6维度平均分的显著性检验")
     print("=" * 70)
     txt_lines.append("=" * 70)
-    txt_lines.append("1. 描述性统计")
+    txt_lines.append("一、6维度平均分的显著性检验")
     txt_lines.append("=" * 70)
+
+    # ========== 1. 描述性统计 ==========
+    print("\n" + "-" * 70)
+    print("1. 描述性统计")
+    print("-" * 70)
+    txt_lines.append("")
+    txt_lines.append("1. 描述性统计")
 
     descriptive_results = []
     for mode in ['C1', 'C2', 'C3']:
@@ -147,13 +155,11 @@ def analyze_nasa_tlx():
     descriptive_df = pd.DataFrame(descriptive_results)
 
     # ========== 2. 正态性检验 (Shapiro-Wilk Test) ==========
-    print("\n" + "=" * 70)
+    print("\n" + "-" * 70)
     print("2. 正态性检验 (Shapiro-Wilk Test)")
-    print("=" * 70)
+    print("-" * 70)
     txt_lines.append("")
-    txt_lines.append("=" * 70)
     txt_lines.append("2. 正态性检验 (Shapiro-Wilk Test)")
-    txt_lines.append("=" * 70)
 
     normality_results = []
     all_normal = True
@@ -190,19 +196,16 @@ def analyze_nasa_tlx():
     normality_df = pd.DataFrame(normality_results)
 
     # ========== 3. 主效应检验 ==========
-    print("\n" + "=" * 70)
+    print("\n" + "-" * 70)
     if all_normal:
         print("3. 主效应检验: 重复测量方差分析 (Repeated Measures ANOVA)")
         txt_lines.append("")
-        txt_lines.append("=" * 70)
         txt_lines.append("3. 主效应检验: 重复测量方差分析 (Repeated Measures ANOVA)")
     else:
         print("3. 主效应检验: Friedman 检验 (非参数)")
         txt_lines.append("")
-        txt_lines.append("=" * 70)
         txt_lines.append("3. 主效应检验: Friedman 检验 (非参数)")
-    print("=" * 70)
-    txt_lines.append("=" * 70)
+    print("-" * 70)
 
     # 提取C1, C2, C3的数据
     c1_data = participant_df[participant_df['模式'] == 'C1']['NASA-TLX平均分'].values
@@ -252,19 +255,16 @@ def analyze_nasa_tlx():
     main_effect_df = pd.DataFrame([main_effect_result])
 
     # ========== 4. 事后检验 (Post-hoc Tests) ==========
-    print("\n" + "=" * 70)
+    print("\n" + "-" * 70)
     if all_normal:
         print("4. 事后检验: Bonferroni 校正的配对t检验")
         txt_lines.append("")
-        txt_lines.append("=" * 70)
         txt_lines.append("4. 事后检验: Bonferroni 校正的配对t检验")
     else:
         print("4. 事后检验: Wilcoxon Signed-Rank Test (Bonferroni 校正)")
         txt_lines.append("")
-        txt_lines.append("=" * 70)
         txt_lines.append("4. 事后检验: Wilcoxon Signed-Rank Test (Bonferroni 校正)")
-    print("=" * 70)
-    txt_lines.append("=" * 70)
+    print("-" * 70)
 
     # Bonferroni校正：α = 0.05 / 3 = 0.0167
     alpha_corrected = 0.05 / 3
@@ -314,10 +314,151 @@ def analyze_nasa_tlx():
 
     posthoc_df = pd.DataFrame(posthoc_results)
 
-    # ========== 5. 汇总说明 ==========
+    # ========== 5. 各维度分别分析 ==========
+    print("\n\n" + "=" * 70)
+    print("二、各维度分别的显著性检验")
+    print("=" * 70)
+    txt_lines.append("\n\n")
+    txt_lines.append("=" * 70)
+    txt_lines.append("二、各维度分别的显著性检验")
+    txt_lines.append("=" * 70)
+
+    # 定义6个维度的名称
+    dimension_names = ['脑力需求', '体力需求', '时间压力', '绩效', '努力程度', '挫败感']
+
+    # 用于存储各维度的检验结果
+    all_dimension_normality = []
+    all_dimension_main_effect = []
+    all_dimension_posthoc = []
+
+    for dim_name in dimension_names:
+        print("\n" + "-" * 70)
+        print(f"维度: {dim_name}")
+        print("-" * 70)
+        txt_lines.append("\n" + "-" * 70)
+        txt_lines.append(f"维度: {dim_name}")
+        txt_lines.append("-" * 70)
+
+        # 提取该维度在C1, C2, C3下的数据
+        c1_dim = participant_df[participant_df['模式'] == 'C1'][dim_name].values
+        c2_dim = participant_df[participant_df['模式'] == 'C2'][dim_name].values
+        c3_dim = participant_df[participant_df['模式'] == 'C3'][dim_name].values
+
+        # 5.1 描述性统计
+        print(f"\n1. 描述性统计 - {dim_name}")
+        txt_lines.append(f"\n1. 描述性统计 - {dim_name}")
+
+        for mode, data in [('C1', c1_dim), ('C2', c2_dim), ('C3', c3_dim)]:
+            output = f"\n{mode}: 平均值={np.mean(data):.4f}, 标准差={np.std(data):.4f}, 中位数={np.median(data):.4f}"
+            print(output)
+            txt_lines.append(output)
+
+        # 5.2 正态性检验
+        print(f"\n2. 正态性检验 - {dim_name}")
+        txt_lines.append(f"\n2. 正态性检验 - {dim_name}")
+
+        dim_all_normal = True
+        for mode, data in [('C1', c1_dim), ('C2', c2_dim), ('C3', c3_dim)]:
+            statistic, p_value = shapiro(data)
+            is_normal = p_value > 0.05
+
+            if not is_normal:
+                dim_all_normal = False
+
+            all_dimension_normality.append({
+                '维度': dim_name,
+                '模式': mode,
+                'W统计量': statistic,
+                'p值': p_value,
+                '是否正态': '是' if is_normal else '否'
+            })
+
+            output = f"{mode}: W={statistic:.4f}, p={p_value:.4f} ({'正态' if is_normal else '非正态'})"
+            print(output)
+            txt_lines.append(output)
+
+        # 5.3 主效应检验
+        print(f"\n3. 主效应检验 - {dim_name}")
+        txt_lines.append(f"\n3. 主效应检验 - {dim_name}")
+
+        if dim_all_normal:
+            # ANOVA
+            f_stat, p_value = f_oneway(c1_dim, c2_dim, c3_dim)
+            all_dimension_main_effect.append({
+                '维度': dim_name,
+                '检验方法': 'ANOVA',
+                'F统计量': f_stat,
+                'Chi2统计量': None,
+                'p值': p_value,
+                '是否显著': '是' if p_value < 0.05 else '否'
+            })
+
+            output = f"ANOVA: F={f_stat:.4f}, p={p_value:.6f}"
+            output_txt = f"ANOVA: F={f_stat:.4f}, p={p_value:.6f}"
+            conclusion = f"结论: {'模式间存在显著差异 (p < 0.05)' if p_value < 0.05 else '模式间无显著差异 (p ≥ 0.05)'}"
+        else:
+            # Friedman
+            chi2_stat, p_value = friedmanchisquare(c1_dim, c2_dim, c3_dim)
+            all_dimension_main_effect.append({
+                '维度': dim_name,
+                '检验方法': 'Friedman',
+                'F统计量': None,
+                'Chi2统计量': chi2_stat,
+                'p值': p_value,
+                '是否显著': '是' if p_value < 0.05 else '否'
+            })
+
+            output = f"Friedman: Chi2={chi2_stat:.4f}, p={p_value:.6f}"
+            output_txt = f"Friedman: χ²={chi2_stat:.4f}, p={p_value:.6f}"
+            conclusion = f"结论: {'模式间存在显著差异 (p < 0.05)' if p_value < 0.05 else '模式间无显著差异 (p ≥ 0.05)'}"
+
+        print(output)
+        print(conclusion)
+        txt_lines.append(output_txt)
+        txt_lines.append(conclusion)
+
+        # 5.4 事后检验
+        print(f"\n4. 事后检验 - {dim_name} (Bonferroni校正: α={alpha_corrected:.4f})")
+        txt_lines.append(f"\n4. 事后检验 - {dim_name} (Bonferroni校正: α={alpha_corrected:.4f})")
+
+        dim_comparisons = [
+            ('C1', 'C2', c1_dim, c2_dim),
+            ('C1', 'C3', c1_dim, c3_dim),
+            ('C2', 'C3', c2_dim, c3_dim)
+        ]
+
+        for comp1, comp2, data1, data2 in dim_comparisons:
+            if dim_all_normal:
+                statistic, p_value = stats.ttest_rel(data1, data2)
+                test_name = "Paired t-test"
+            else:
+                statistic, p_value = wilcoxon(data1, data2)
+                test_name = "Wilcoxon"
+
+            is_significant = p_value < alpha_corrected
+
+            all_dimension_posthoc.append({
+                '维度': dim_name,
+                '比较': f"{comp1} vs {comp2}",
+                '检验方法': test_name,
+                '统计量': statistic,
+                'p值': p_value,
+                f'是否显著(alpha={alpha_corrected:.4f})': '是' if is_significant else '否'
+            })
+
+            output = f"{comp1} vs {comp2}: 统计量={statistic:.4f}, p={p_value:.6f} ({'显著*' if is_significant else '不显著'})"
+            print(output)
+            txt_lines.append(output)
+
+    # 转换为DataFrame
+    dimension_normality_df = pd.DataFrame(all_dimension_normality)
+    dimension_main_effect_df = pd.DataFrame(all_dimension_main_effect)
+    dimension_posthoc_df = pd.DataFrame(all_dimension_posthoc)
+
+    # ========== 6. 汇总说明 ==========
     txt_lines.append("")
     txt_lines.append("=" * 70)
-    txt_lines.append("5. 分析说明")
+    txt_lines.append("三、分析说明")
     txt_lines.append("=" * 70)
     txt_lines.append("\n说明：")
     txt_lines.append("  - NASA-TLX分数范围：0-20分，分数越高表示负荷越大")
@@ -336,6 +477,7 @@ def analyze_nasa_tlx():
     path_manager.create_output_dir()
     timestamp = AnalysisConfig.get_timestamp()
 
+    # 一、6维度平均分分析结果
     # 1. 保存被试-模式详细数据
     csv_path_participant = path_manager.get_csv_path('nasa_tlx_by_mode', timestamp, 'participant_data')
     CSVExporter.save_dataframe(participant_df, csv_path_participant, sort_columns=['被试编号', '模式'])
@@ -356,7 +498,20 @@ def analyze_nasa_tlx():
     csv_path_posthoc = path_manager.get_csv_path('nasa_tlx_by_mode', timestamp, 'posthoc')
     CSVExporter.save_dataframe(posthoc_df, csv_path_posthoc)
 
-    # 6. 保存txt报告
+    # 二、各维度分别分析结果
+    # 6. 保存各维度正态性检验结果
+    csv_path_dim_normality = path_manager.get_csv_path('nasa_tlx_by_mode', timestamp, 'dimension_normality')
+    CSVExporter.save_dataframe(dimension_normality_df, csv_path_dim_normality, sort_columns=['维度', '模式'])
+
+    # 7. 保存各维度主效应检验结果
+    csv_path_dim_main = path_manager.get_csv_path('nasa_tlx_by_mode', timestamp, 'dimension_main_effect')
+    CSVExporter.save_dataframe(dimension_main_effect_df, csv_path_dim_main, sort_columns=['维度'])
+
+    # 8. 保存各维度事后检验结果
+    csv_path_dim_posthoc = path_manager.get_csv_path('nasa_tlx_by_mode', timestamp, 'dimension_posthoc')
+    CSVExporter.save_dataframe(dimension_posthoc_df, csv_path_dim_posthoc, sort_columns=['维度', '比较'])
+
+    # 9. 保存txt报告
     txt_path = os.path.join(path_manager.output_dir, f'nasa_tlx_by_mode_{timestamp}_report.txt')
     with open(txt_path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(txt_lines))
