@@ -11,7 +11,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from config import THEME_COLORS
-from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter, StatisticalAnalyzer
 
 
 def analyze_slider_accuracy():
@@ -153,6 +153,23 @@ def analyze_slider_accuracy():
     # 创建螺旋线可视化（剔除离群数据）
     print("Generating spiral visualization (without outliers)...")
     create_spiral_visualization(results_no_outliers, output_dir, file_prefix, suffix="_no_outliers")
+
+    # ===== 执行统计分析 =====
+    print("\n" + "=" * 60)
+    print("Performing statistical analysis...")
+    print("=" * 60)
+
+    # 分析所有数据
+    print("  Analyzing all data...")
+    analysis_all = analyze_absolute_error_by_condition(results_df, alpha=0.05)
+
+    # 分析剔除离群数据
+    print("  Analyzing data without outliers...")
+    analysis_no_outliers = analyze_absolute_error_by_condition(results_no_outliers, alpha=0.05)
+
+    # 保存统计分析结果
+    print("\nSaving statistical analysis results...")
+    save_statistical_results(analysis_all, analysis_no_outliers, output_dir, timestamp)
 
 
 def remove_outliers_by_condition(results_df):
@@ -378,6 +395,78 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
     png_filename = f"{file_prefix}{suffix}.png"
     png_path = os.path.join(output_dir, png_filename)
     Visualizer.save_figure(png_path, dpi=300)
+
+
+def analyze_absolute_error_by_condition(results_df, alpha=0.05):
+    """
+    分析C1/C2/C3的Absolute_Error显著性
+
+    Args:
+        results_df: 结果DataFrame，包含Condition和Absolute_Error列
+        alpha: 显著性水平
+
+    Returns:
+        dict: StatisticalAnalyzer.full_analysis的返回结果
+    """
+    conditions = ['C1', 'C2', 'C3']
+
+    # 构建数据字典
+    data_dict = {}
+    for condition in conditions:
+        condition_data = results_df[results_df['Condition'] == condition]
+        data_dict[condition] = condition_data['Absolute_Error'].tolist()
+
+    # 使用 StatisticalAnalyzer 进行分析
+    return StatisticalAnalyzer.full_analysis(
+        data_dict, "Slider Accuracy (Absolute Error) 条件间比较", alpha, conditions
+    )
+
+
+def save_statistical_results(analysis_all, analysis_no_outliers, output_dir, timestamp):
+    """
+    保存统计分析结果到TXT文件
+
+    Args:
+        analysis_all: 所有数据的分析结果
+        analysis_no_outliers: 剔除离群数据的分析结果
+        output_dir: 输出目录
+        timestamp: 时间戳
+    """
+    txt_path = os.path.join(output_dir, f"statistical_analysis_{timestamp}.txt")
+
+    with open(txt_path, 'w', encoding='utf-8') as f:
+        f.write("=" * 80 + "\n")
+        f.write("Slider Accuracy 统计分析结果（含显著性检验）\n")
+        f.write("=" * 80 + "\n")
+        f.write(f"分析时间: {timestamp}\n")
+        f.write("分析内容: 滑条调节精度（Absolute Error）的条件间比较\n")
+
+        # 一、所有数据的显著性检验
+        f.write("\n" + "=" * 80 + "\n")
+        f.write("一、所有数据的显著性检验\n")
+        f.write("=" * 80 + "\n")
+        f.write(analysis_all['text'])
+
+        # 二、剔除离群数据后的显著性检验
+        f.write("\n\n" + "=" * 80 + "\n")
+        f.write("二、剔除离群数据后的显著性检验\n")
+        f.write("=" * 80 + "\n")
+        f.write(analysis_no_outliers['text'])
+
+        # 说明
+        f.write("\n\n" + "=" * 80 + "\n")
+        f.write("三、分析说明\n")
+        f.write("=" * 80 + "\n\n")
+        f.write("说明：\n")
+        f.write("  - Absolute Error: 滑条最终值与最优值之间的绝对差值\n")
+        f.write("  - 离群值检测方法: IQR（四分位距）方法，边界为 Q1-1.5*IQR 和 Q3+1.5*IQR\n")
+        f.write("  - 正态性检验: Shapiro-Wilk Test (α = 0.05)\n")
+        f.write("  - 主效应检验: 根据正态性选择 ANOVA 或 Friedman 检验\n")
+        f.write("  - 事后检验: 配对t检验或Wilcoxon Signed-Rank Test + Bonferroni校正\n")
+        f.write("  - Bonferroni校正: α = 0.05 / 3 = 0.0167\n")
+        f.write("=" * 80 + "\n")
+
+    print(f"  Statistical results saved to: {txt_path}")
 
 
 if __name__ == "__main__":
