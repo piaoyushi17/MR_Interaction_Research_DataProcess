@@ -11,7 +11,7 @@ from collections import defaultdict
 import matplotlib.pyplot as plt
 import numpy as np
 from config import THEME_COLORS
-from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter, StatisticalAnalyzer
 
 # 配置matplotlib支持中文
 Visualizer.setup_matplotlib()
@@ -247,6 +247,108 @@ def create_visualization(summary_df, output_dir, file_prefix):
     Visualizer.save_figure(output_image, dpi=300)
 
 
+def analyze_by_condition(condition_only_data, alpha=0.05):
+    """
+    对按Condition分组的数据进行显著性检验
+
+    Args:
+        condition_only_data: {Condition: {'panel_duration': [], 'stage1': [], 'stage2': [], 'stage3': []}}
+        alpha: 显著性水平
+
+    Returns:
+        dict: 包含各指标分析结果的字典
+    """
+    conditions = ['C1', 'C2', 'C3']
+
+    results = {}
+
+    # 分析 PanelDuration
+    panel_duration_data = {c: condition_only_data[c]['panel_duration'] for c in conditions}
+    results['panel_duration'] = StatisticalAnalyzer.full_analysis(
+        panel_duration_data, "PanelDuration (总用时) 条件间比较", alpha, conditions
+    )
+
+    # 分析 Stage1
+    stage1_data = {c: condition_only_data[c]['stage1'] for c in conditions}
+    results['stage1'] = StatisticalAnalyzer.full_analysis(
+        stage1_data, "Stage1 (初始化到首次slider变化) 条件间比较", alpha, conditions
+    )
+
+    # 分析 Stage2
+    stage2_data = {c: condition_only_data[c]['stage2'] for c in conditions}
+    results['stage2'] = StatisticalAnalyzer.full_analysis(
+        stage2_data, "Stage2 (slider调节时间) 条件间比较", alpha, conditions
+    )
+
+    # 分析 Stage3
+    stage3_data = {c: condition_only_data[c]['stage3'] for c in conditions}
+    results['stage3'] = StatisticalAnalyzer.full_analysis(
+        stage3_data, "Stage3 (最后确认时间) 条件间比较", alpha, conditions
+    )
+
+    return results
+
+
+def save_statistical_results(analysis_results, output_dir, timestamp):
+    """
+    保存统计分析结果到TXT文件
+
+    Args:
+        analysis_results: analyze_by_condition的返回结果
+        output_dir: 输出目录
+        timestamp: 时间戳
+    """
+    txt_path = os.path.join(output_dir, f"statistical_analysis_{timestamp}.txt")
+
+    with open(txt_path, 'w', encoding='utf-8') as f:
+        f.write("=" * 80 + "\n")
+        f.write("Panel Duration 统计分析结果（含显著性检验）\n")
+        f.write("=" * 80 + "\n")
+        f.write(f"分析时间: {timestamp}\n")
+        f.write("分析内容: 各条件间的PanelDuration和三个阶段时间的比较\n")
+
+        # 一、PanelDuration分析
+        f.write("\n" + "=" * 80 + "\n")
+        f.write("一、PanelDuration (总用时) 分析\n")
+        f.write("=" * 80 + "\n")
+        f.write(analysis_results['panel_duration']['text'])
+
+        # 二、Stage1分析
+        f.write("\n\n" + "=" * 80 + "\n")
+        f.write("二、Stage1 (初始化到首次slider变化) 分析\n")
+        f.write("=" * 80 + "\n")
+        f.write(analysis_results['stage1']['text'])
+
+        # 三、Stage2分析
+        f.write("\n\n" + "=" * 80 + "\n")
+        f.write("三、Stage2 (slider调节时间) 分析\n")
+        f.write("=" * 80 + "\n")
+        f.write(analysis_results['stage2']['text'])
+
+        # 四、Stage3分析
+        f.write("\n\n" + "=" * 80 + "\n")
+        f.write("四、Stage3 (最后确认时间) 分析\n")
+        f.write("=" * 80 + "\n")
+        f.write(analysis_results['stage3']['text'])
+
+        # 说明
+        f.write("\n\n" + "=" * 80 + "\n")
+        f.write("五、分析说明\n")
+        f.write("=" * 80 + "\n\n")
+        f.write("说明：\n")
+        f.write("  - PanelDuration: 从panel初始化到用户确认的总时间\n")
+        f.write("  - Stage1: panel初始化到首次slider变化的时间\n")
+        f.write("  - Stage2: slider调节时间（首次变化到最后一次变化）\n")
+        f.write("  - Stage3: 最后确认时间（最后一次变化到确认）\n")
+        f.write("  - 正态性检验: Shapiro-Wilk Test (α = 0.05)\n")
+        f.write("  - 主效应检验: 根据正态性选择 ANOVA 或 Friedman/Kruskal-Wallis 检验\n")
+        f.write("  - 事后检验: 配对/独立 t检验或Wilcoxon/Mann-Whitney U + Bonferroni校正\n")
+        f.write("  - Bonferroni校正: α = 0.05 / 3 = 0.0167\n")
+        f.write("=" * 80 + "\n")
+
+    print(f"  Statistical results saved to: {txt_path}")
+
+
 def analyze_data():
     """分析数据的主函数"""
 
@@ -270,6 +372,8 @@ def analyze_data():
     condition_handler_data = defaultdict(list)
     # 存储三个阶段的数据: {(Condition, HandlerIndex): {'stage1': [], 'stage2': [], 'stage3': [], 'intensity': [], 'non_intensity': []}}
     stage_data = defaultdict(lambda: {'stage1': [], 'stage2': [], 'stage3': [], 'intensity': [], 'non_intensity': []})
+    # 按Condition分组的数据（用于显著性检验）
+    condition_only_data = defaultdict(lambda: {'panel_duration': [], 'stage1': [], 'stage2': [], 'stage3': []})
 
     # 自动检测所有P开头的参与者文件夹
     participant_folders = DataLoader.get_participant_folders()
@@ -371,6 +475,12 @@ def analyze_data():
                     stage_data[(condition, handler_index)]['intensity'].append(intensity_duration)
                     stage_data[(condition, handler_index)]['non_intensity'].append(non_intensity_duration)
 
+                    # 按Condition分组存储（用于显著性检验）
+                    condition_only_data[condition]['panel_duration'].append(total_duration)
+                    condition_only_data[condition]['stage1'].append(stage1)
+                    condition_only_data[condition]['stage2'].append(stage2)
+                    condition_only_data[condition]['stage3'].append(stage3)
+
                     # 记录详细结果
                     detailed_results.append({
                         'Participant': participant,
@@ -462,6 +572,18 @@ def analyze_data():
     # 创建可视化图表
     print("\nGenerating visualization chart...")
     create_visualization(summary_df, output_dir, file_prefix)
+
+    # ===== 执行统计分析 =====
+    print("\n" + "=" * 60)
+    print("Performing statistical analysis...")
+    print("=" * 60)
+
+    print("  Analyzing PanelDuration and Stages by Condition...")
+    analysis_results = analyze_by_condition(condition_only_data, alpha=0.05)
+
+    # 保存统计分析结果
+    print("\nSaving statistical analysis results...")
+    save_statistical_results(analysis_results, output_dir, timestamp)
 
 
 if __name__ == "__main__":
