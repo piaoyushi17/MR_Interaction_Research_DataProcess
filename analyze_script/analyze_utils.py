@@ -559,7 +559,7 @@ class StatisticalAnalyzer:
         """
         执行完整的统计分析流程
 
-        包含：正态性检验 → 主效应检验 → 事后检验
+        包含：描述性统计 → 正态性检验 → 主效应检验 → 事后检验
 
         Args:
             data_dict: {组名: [数据列表], ...}
@@ -569,6 +569,7 @@ class StatisticalAnalyzer:
 
         Returns:
             dict: {
+                'descriptive': {...},
                 'normality': {...},
                 'main_effect': {...},
                 'posthoc': {...},
@@ -583,30 +584,36 @@ class StatisticalAnalyzer:
         text_lines.append(f"{metric_name} 统计分析")
         text_lines.append(f"{'='*60}")
 
-        # 1. 正态性检验
-        text_lines.append(f"\n1. 正态性检验 (Shapiro-Wilk Test)")
+        # 1. 描述性统计
+        text_lines.append(f"\n1. 描述性统计")
+        descriptive = StatisticalAnalyzer.compute_descriptive_stats(data_dict, conditions)
+        text_lines.append(descriptive['text'])
+
+        # 2. 正态性检验
+        text_lines.append(f"\n2. 正态性检验 (Shapiro-Wilk Test)")
         normality = StatisticalAnalyzer.test_normality(data_dict, alpha, conditions)
         text_lines.append(normality['text'])
 
         use_parametric = normality['all_normal']
 
-        # 2. 主效应检验
+        # 3. 主效应检验
         method_name = "重复测量方差分析 (ANOVA)" if use_parametric else "Friedman 检验 (非参数)"
-        text_lines.append(f"\n2. 主效应检验: {method_name}")
+        text_lines.append(f"\n3. 主效应检验: {method_name}")
         main_effect = StatisticalAnalyzer.perform_main_effect_test(
             data_dict, use_parametric, conditions
         )
         text_lines.append(main_effect['text'])
 
-        # 3. 事后检验
+        # 4. 事后检验
         method_name = "Bonferroni 校正的配对t检验" if use_parametric else "Wilcoxon Signed-Rank Test (Bonferroni 校正)"
-        text_lines.append(f"\n3. 事后检验: {method_name}")
+        text_lines.append(f"\n4. 事后检验: {method_name}")
         posthoc = StatisticalAnalyzer.perform_pairwise_posthoc(
             data_dict, use_parametric, alpha, conditions
         )
         text_lines.append(posthoc['text'])
 
         return {
+            'descriptive': descriptive,
             'normality': normality,
             'main_effect': main_effect,
             'posthoc': posthoc,
