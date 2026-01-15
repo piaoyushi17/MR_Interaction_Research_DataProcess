@@ -7,8 +7,10 @@
 import os
 import pandas as pd
 import re
+import numpy as np
 from datetime import datetime
 import matplotlib.pyplot as plt
+from scipy.stats import shapiro, f_oneway, friedmanchisquare, wilcoxon, ttest_rel
 
 
 class AnalysisConfig:
@@ -298,3 +300,315 @@ class CSVExporter:
             df = df.sort_values(sort_columns)
         df.to_csv(output_path, index=False, encoding='utf-8-sig')
         print(f"CSV saved to: {output_path}")
+
+
+class StatisticalAnalyzer:
+    """
+    统计分析工具类
+
+    提供描述性统计、正态性检验、主效应检验、事后检验等功能。
+    所有方法都返回计算结果和格式化的文本输出。
+    """
+
+    DEFAULT_CONDITIONS = ['C1', 'C2', 'C3']
+
+    @staticmethod
+    def compute_descriptive_stats(data_dict, conditions=None):
+        """
+        计算描述性统计
+
+        Args:
+            data_dict: {组名: [数据列表], ...}
+            conditions: 可选，指定组名顺序，默认使用 ['C1', 'C2', 'C3']
+
+        Returns:
+            dict: {
+                'results': {组名: {n, mean, std, median, min, max}, ...},
+                'text': 格式化的文本输出
+            }
+        """
+        if conditions is None:
+            conditions = StatisticalAnalyzer.DEFAULT_CONDITIONS
+
+        results = {}
+        text_lines = []
+
+        for group_name in conditions:
+            if group_name not in data_dict:
+                continue
+
+            data = data_dict[group_name]
+            if len(data) == 0:
+                continue
+
+            stats = {
+                'n': len(data),
+                'mean': np.mean(data),
+                'std': np.std(data, ddof=1),
+                'median': np.median(data),
+                'min': np.min(data),
+                'max': np.max(data)
+            }
+            results[group_name] = stats
+
+            text_lines.append(f"\n{group_name}:")
+            text_lines.append(f"  样本量: {stats['n']}")
+            text_lines.append(f"  平均值: {stats['mean']:.4f}")
+            text_lines.append(f"  标准差: {stats['std']:.4f}")
+            text_lines.append(f"  中位数: {stats['median']:.4f}")
+            text_lines.append(f"  范围: [{stats['min']:.4f}, {stats['max']:.4f}]")
+
+        return {
+            'results': results,
+            'text': '\n'.join(text_lines)
+        }
+
+    @staticmethod
+    def test_normality(data_dict, alpha=0.05, conditions=None):
+        """
+        Shapiro-Wilk 正态性检验
+
+        Args:
+            data_dict: {组名: [数据列表], ...}
+            alpha: 显著性水平，默认0.05
+            conditions: 可选，指定组名顺序
+
+        Returns:
+            dict: {
+                'results': {组名: {statistic, p_value, is_normal}, ...},
+                'all_normal': bool,
+                'text': 格式化的文本输出
+            }
+        """
+        if conditions is None:
+            conditions = StatisticalAnalyzer.DEFAULT_CONDITIONS
+
+        results = {}
+        all_normal = True
+        text_lines = []
+
+        for group_name in conditions:
+            if group_name not in data_dict:
+                continue
+
+            data = data_dict[group_name]
+            if len(data) < 3:
+                results[group_name] = {
+                    'statistic': None,
+                    'p_value': None,
+                    'is_normal': False
+                }
+                all_normal = False
+                text_lines.append(f"\n{group_name}: 样本量不足，无法进行正态性检验")
+                continue
+
+            stat, p_value = shapiro(data)
+            is_normal = p_value > alpha
+
+            if not is_normal:
+                all_normal = False
+
+            results[group_name] = {
+                'statistic': stat,
+                'p_value': p_value,
+                'is_normal': is_normal
+            }
+
+            normal_text = "通过正态性检验 (p > 0.05)" if is_normal else "不满足正态性 (p ≤ 0.05)"
+            text_lines.append(f"\n{group_name}:")
+            text_lines.append(f"  W统计量 = {stat:.4f}")
+            text_lines.append(f"  p值 = {p_value:.4f}")
+            text_lines.append(f"  结论: {normal_text}")
+
+        return {
+            'results': results,
+            'all_normal': all_normal,
+            'text': '\n'.join(text_lines)
+        }
+
+    @staticmethod
+    def perform_main_effect_test(data_dict, use_parametric=True, conditions=None):
+        """
+        主效应检验（ANOVA 或 Friedman）
+
+        Args:
+            data_dict: {组名: [数据列表], ...}
+            use_parametric: True使用ANOVA，False使用Friedman
+            conditions: 可选，指定组名顺序
+
+        Returns:
+            dict: {
+                'method': 'ANOVA' | 'Friedman',
+                'statistic': float,
+                'p_value': float,
+                'significant': bool,
+                'text': 格式化的文本输出
+            }
+        """
+        if conditions is None:
+            conditions = StatisticalAnalyzer.DEFAULT_CONDITIONS
+
+        # 提取数据数组
+        data_arrays = [data_dict[c] for c in conditions if c in data_dict]
+
+        text_lines = []
+
+        if use_parametric:
+            # 使用ANOVA
+            f_stat, p_value = f_oneway(*data_arrays)
+            method = 'ANOVA'
+            stat_name = 'F统计量'
+            result = {
+                'method': method,
+                'statistic': f_stat,
+                'p_value': p_value,
+                'significant': p_value < 0.05
+            }
+            text_lines.append(f"\n{stat_name} = {f_stat:.4f}")
+        else:
+            # 使用Friedman检验
+            chi2_stat, p_value = friedmanchisquare(*data_arrays)
+            method = 'Friedman'
+            stat_name = 'χ²统计量'
+            result = {
+                'method': method,
+                'statistic': chi2_stat,
+                'p_value': p_value,
+                'significant': p_value < 0.05
+            }
+            text_lines.append(f"\n{stat_name} = {chi2_stat:.4f}")
+
+        text_lines.append(f"p值 = {p_value:.6f}")
+        sig_text = "模式间存在显著差异 (p < 0.05)" if p_value < 0.05 else "模式间无显著差异 (p ≥ 0.05)"
+        text_lines.append(f"结论: {sig_text}")
+
+        result['text'] = '\n'.join(text_lines)
+        return result
+
+    @staticmethod
+    def perform_pairwise_posthoc(data_dict, use_parametric=True, alpha=0.05, conditions=None):
+        """
+        Bonferroni 校正的事后两两比较
+
+        Args:
+            data_dict: {组名: [数据列表], ...}
+            use_parametric: True使用配对t检验，False使用Wilcoxon
+            alpha: 基础显著性水平，默认0.05
+            conditions: 可选，指定组名顺序
+
+        Returns:
+            dict: {
+                'method': 'Paired t-test' | 'Wilcoxon',
+                'alpha_corrected': float,
+                'comparisons': [{comparison, statistic, p_value, significant}, ...],
+                'text': 格式化的文本输出
+            }
+        """
+        if conditions is None:
+            conditions = StatisticalAnalyzer.DEFAULT_CONDITIONS
+
+        # 生成两两比较组合
+        valid_conditions = [c for c in conditions if c in data_dict]
+        comparisons_pairs = []
+        for i in range(len(valid_conditions)):
+            for j in range(i + 1, len(valid_conditions)):
+                comparisons_pairs.append((valid_conditions[i], valid_conditions[j]))
+
+        # Bonferroni校正
+        alpha_corrected = alpha / len(comparisons_pairs) if comparisons_pairs else alpha
+
+        method = 'Paired t-test' if use_parametric else 'Wilcoxon'
+        comparisons = []
+        text_lines = []
+
+        text_lines.append(f"\nBonferroni校正后的显著性水平: α = {alpha:.2f} / {len(comparisons_pairs)} = {alpha_corrected:.4f}")
+
+        for cond1, cond2 in comparisons_pairs:
+            data1 = data_dict[cond1]
+            data2 = data_dict[cond2]
+
+            if use_parametric:
+                stat, p_value = ttest_rel(data1, data2)
+            else:
+                stat, p_value = wilcoxon(data1, data2)
+
+            is_significant = p_value < alpha_corrected
+
+            comparisons.append({
+                'comparison': f'{cond1} vs {cond2}',
+                'statistic': stat,
+                'p_value': p_value,
+                'significant': is_significant
+            })
+
+            sig_text = f"显著差异 (p < {alpha_corrected:.4f})" if is_significant else f"无显著差异 (p ≥ {alpha_corrected:.4f})"
+            text_lines.append(f"\n{cond1} vs {cond2}:")
+            text_lines.append(f"  统计量 = {stat:.4f}")
+            text_lines.append(f"  p值 = {p_value:.6f}")
+            text_lines.append(f"  结论: {sig_text}")
+
+        return {
+            'method': method,
+            'alpha_corrected': alpha_corrected,
+            'comparisons': comparisons,
+            'text': '\n'.join(text_lines)
+        }
+
+    @staticmethod
+    def full_analysis(data_dict, metric_name, alpha=0.05, conditions=None):
+        """
+        执行完整的统计分析流程
+
+        包含：正态性检验 → 主效应检验 → 事后检验
+
+        Args:
+            data_dict: {组名: [数据列表], ...}
+            metric_name: 指标名称，用于报告标题
+            alpha: 显著性水平，默认0.05
+            conditions: 可选，指定组名顺序
+
+        Returns:
+            dict: {
+                'normality': {...},
+                'main_effect': {...},
+                'posthoc': {...},
+                'text': 完整的格式化文本报告
+            }
+        """
+        if conditions is None:
+            conditions = StatisticalAnalyzer.DEFAULT_CONDITIONS
+
+        text_lines = []
+        text_lines.append(f"\n{'='*60}")
+        text_lines.append(f"{metric_name} 统计分析")
+        text_lines.append(f"{'='*60}")
+
+        # 1. 正态性检验
+        text_lines.append(f"\n1. 正态性检验 (Shapiro-Wilk Test)")
+        normality = StatisticalAnalyzer.test_normality(data_dict, alpha, conditions)
+        text_lines.append(normality['text'])
+
+        use_parametric = normality['all_normal']
+
+        # 2. 主效应检验
+        method_name = "重复测量方差分析 (ANOVA)" if use_parametric else "Friedman 检验 (非参数)"
+        text_lines.append(f"\n2. 主效应检验: {method_name}")
+        main_effect = StatisticalAnalyzer.perform_main_effect_test(
+            data_dict, use_parametric, conditions
+        )
+        text_lines.append(main_effect['text'])
+
+        # 3. 事后检验
+        method_name = "Bonferroni 校正的配对t检验" if use_parametric else "Wilcoxon Signed-Rank Test (Bonferroni 校正)"
+        text_lines.append(f"\n3. 事后检验: {method_name}")
+        posthoc = StatisticalAnalyzer.perform_pairwise_posthoc(
+            data_dict, use_parametric, alpha, conditions
+        )
+        text_lines.append(posthoc['text'])
+
+        return {
+            'normality': normality,
+            'main_effect': main_effect,
+            'posthoc': posthoc,
+            'text': '\n'.join(text_lines)
+        }
