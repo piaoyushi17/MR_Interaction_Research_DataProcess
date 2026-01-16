@@ -294,17 +294,18 @@ def load_data():
     return data_by_condition, data_by_task, detailed_data, data_by_participant_condition
 
 
-def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp):
+def plot_horizontal_bars(data_by_participant_condition, data_by_task, output_dir, timestamp):
     """
     绘制水平柱状图
 
     2x2布局：
-    - 左上：Condition的Time
-    - 右上：Condition的Path
-    - 左下：Task的Time
-    - 右下：Task的Path
+    - 左上：Condition的Time（聚合数据 + SE）
+    - 右上：Condition的Path（聚合数据 + SE）
+    - 左下：Task的Time（原始trial数据）
+    - 右下：Task的Path（原始trial数据）
 
-    每根柱子分为两部分：左边是before（实心），右边是after（斜纹）
+    每根柱子分为两部分：左边是before（浅色），右边是after（深色）
+    上半部分在before末端和after末端显示标准误SE的error bar
     """
     fig = plt.figure(figsize=(18, 14))
 
@@ -318,24 +319,41 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
     tasks = ['T1', 'T2', 'T3']
     colors = THEME_COLORS[:3]
 
-    # ===== 上半部分：按Condition分组 =====
-    # 计算每个条件的平均值
+    # ===== 上半部分：按Condition分组（使用聚合数据） =====
+    # 计算每个条件的平均值和标准误SE
     condition_stats = {}
     for condition in conditions:
-        data_list = data_by_condition[condition]
+        data_list = data_by_participant_condition[condition]
         if data_list:
-            before_time_avg = np.mean([d[0] for d in data_list])
-            before_path_avg = np.mean([d[1] for d in data_list])
-            after_time_avg = np.mean([d[2] for d in data_list])
-            after_path_avg = np.mean([d[3] for d in data_list])
+            n = len(data_list)
+            before_time_values = [d[0] for d in data_list]
+            before_path_values = [d[1] for d in data_list]
+            after_time_values = [d[2] for d in data_list]
+            after_path_values = [d[3] for d in data_list]
+
+            before_time_avg = np.mean(before_time_values)
+            before_path_avg = np.mean(before_path_values)
+            after_time_avg = np.mean(after_time_values)
+            after_path_avg = np.mean(after_path_values)
+
+            # 计算标准误 SE = std / sqrt(n)
+            before_time_se = np.std(before_time_values, ddof=1) / np.sqrt(n)
+            before_path_se = np.std(before_path_values, ddof=1) / np.sqrt(n)
+            after_time_se = np.std(after_time_values, ddof=1) / np.sqrt(n)
+            after_path_se = np.std(after_path_values, ddof=1) / np.sqrt(n)
         else:
             before_time_avg = before_path_avg = after_time_avg = after_path_avg = 0
+            before_time_se = before_path_se = after_time_se = after_path_se = 0
 
         condition_stats[condition] = {
             'before_time': before_time_avg,
             'before_path': before_path_avg,
             'after_time': after_time_avg,
-            'after_path': after_path_avg
+            'after_path': after_path_avg,
+            'before_time_se': before_time_se,
+            'before_path_se': before_path_se,
+            'after_time_se': after_time_se,
+            'after_path_se': after_path_se
         }
 
     # ===== 左上图(ax1)：Condition的Time =====
@@ -358,6 +376,16 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
                 left=stats['before_time'],
                 color=color, alpha=1.0, edgecolor='black', linewidth=1.5)
 
+        # 添加SE error bar：before末端
+        ax1.errorbar(stats['before_time'], y_pos,
+                    xerr=stats['before_time_se'],
+                    fmt='none', color='black', capsize=4, capthick=1.5, elinewidth=1.5)
+        # 添加SE error bar：after末端
+        total_time = stats['before_time'] + stats['after_time']
+        ax1.errorbar(total_time, y_pos,
+                    xerr=stats['after_time_se'],
+                    fmt='none', color='black', capsize=4, capthick=1.5, elinewidth=1.5)
+
         # 在before部分显示数值（黑色）
         if stats['before_time'] > 0.5:
             ax1.text(stats['before_time']/2, y_pos,
@@ -368,9 +396,8 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
             ax1.text(stats['before_time'] + stats['after_time']/2, y_pos,
                     f"{stats['after_time']:.2f}s",
                     va='center', ha='center', fontsize=11, fontweight='bold', color='white')
-        # 在柱子末尾显示总值
-        total_time = stats['before_time'] + stats['after_time']
-        ax1.text(total_time, y_pos,
+        # 在柱子末尾显示总值（留出SE空间）
+        ax1.text(total_time + stats['after_time_se'] + 0.1, y_pos,
                 f"  {total_time:.2f}s",
                 va='center', ha='left', fontsize=11, fontweight='bold')
 
@@ -404,6 +431,16 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
                 left=stats['before_path'],
                 color=color, alpha=1.0, edgecolor='black', linewidth=1.5)
 
+        # 添加SE error bar：before末端
+        ax2.errorbar(stats['before_path'], y_pos,
+                    xerr=stats['before_path_se'],
+                    fmt='none', color='black', capsize=4, capthick=1.5, elinewidth=1.5)
+        # 添加SE error bar：after末端
+        total_path = stats['before_path'] + stats['after_path']
+        ax2.errorbar(total_path, y_pos,
+                    xerr=stats['after_path_se'],
+                    fmt='none', color='black', capsize=4, capthick=1.5, elinewidth=1.5)
+
         # 在before部分显示数值（黑色）
         if stats['before_path'] > 0.05:
             ax2.text(stats['before_path']/2, y_pos,
@@ -414,9 +451,8 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
             ax2.text(stats['before_path'] + stats['after_path']/2, y_pos,
                     f"{stats['after_path']:.2f}",
                     va='center', ha='center', fontsize=11, fontweight='bold', color='white')
-        # 在柱子末尾显示总值
-        total_path = stats['before_path'] + stats['after_path']
-        ax2.text(total_path, y_pos,
+        # 在柱子末尾显示总值（留出SE空间）
+        ax2.text(total_path + stats['after_path_se'] + 0.01, y_pos,
                 f"  {total_path:.2f}",
                 va='center', ha='left', fontsize=11, fontweight='bold')
 
@@ -850,9 +886,9 @@ def analyze_first_valid_entry():
     summary_csv_path = path_manager.get_csv_path("first_valid_entry", timestamp, suffix="summary")
     CSVExporter.save_dataframe(summary_df, summary_csv_path)
 
-    # 绘制图表
+    # 绘制图表（上半部分使用聚合数据+SE，下半部分使用原始trial数据）
     print("\nGenerating visualization chart...")
-    plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
+    plot_horizontal_bars(data_by_participant_condition, data_by_task, output_dir, timestamp)
 
     # 执行统计分析（使用按Participant-Condition聚合后的数据，样本容量=被试数×条件数=24）
     print("\nPerforming statistical analysis...")
