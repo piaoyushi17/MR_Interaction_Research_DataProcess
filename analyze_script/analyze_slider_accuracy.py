@@ -402,7 +402,7 @@ def analyze_absolute_error_by_condition(results_df, alpha=0.05):
     分析C1/C2/C3的Absolute_Error显著性
 
     Args:
-        results_df: 结果DataFrame，包含Condition和Absolute_Error列
+        results_df: 结果DataFrame，包含Participant, Condition和Absolute_Error列
         alpha: 显著性水平
 
     Returns:
@@ -410,10 +410,20 @@ def analyze_absolute_error_by_condition(results_df, alpha=0.05):
     """
     conditions = ['C1', 'C2', 'C3']
 
+    # 按 (Participant, Condition) 分组聚合，计算每个被试者在每个条件下的平均Absolute_Error
+    # 这样每个条件的样本量 = 被试数（24个），而不是每个slider一个样本
+    grouped = results_df.groupby(['Participant', 'Condition'])['Absolute_Error'].mean().reset_index()
+
+    # 打印聚合后的样本量信息
+    print(f"    Data aggregated by (Participant, Condition):")
+    for condition in conditions:
+        n = len(grouped[grouped['Condition'] == condition])
+        print(f"      {condition}: {n} samples (one per participant)")
+
     # 构建数据字典
     data_dict = {}
     for condition in conditions:
-        condition_data = results_df[results_df['Condition'] == condition]
+        condition_data = grouped[grouped['Condition'] == condition]
         data_dict[condition] = condition_data['Absolute_Error'].tolist()
 
     # 使用 StatisticalAnalyzer 进行分析
