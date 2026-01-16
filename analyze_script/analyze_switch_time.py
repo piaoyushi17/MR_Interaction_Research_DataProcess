@@ -8,7 +8,7 @@ import pandas as pd
 from collections import defaultdict
 import matplotlib.pyplot as plt
 from config import THEME_COLORS
-from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter, StatisticalAnalyzer
 
 # 配置matplotlib支持中文
 Visualizer.setup_matplotlib()
@@ -87,6 +87,91 @@ def create_visualization(summary_df, output_dir, file_prefix):
     Visualizer.save_figure(output_image, dpi=300)
 
 
+def analyze_switch_significance(condition_avg_switch_times, condition_avg_switch_counts, alpha=0.05):
+    """
+    分析切换时间和切换次数的显著性
+
+    Args:
+        condition_avg_switch_times: {Condition: [每个参与者的平均切换时间], ...}
+        condition_avg_switch_counts: {Condition: [每个参与者的平均切换次数], ...}
+        alpha: 显著性水平
+
+    Returns:
+        dict: {
+            'avg_switch_time': {...},
+            'avg_switch_count': {...}
+        }
+    """
+    conditions = ['C1', 'C2', 'C3']
+
+    # 转换数据格式为 StatisticalAnalyzer 需要的格式
+    avg_switch_time_data = {c: condition_avg_switch_times.get(c, []) for c in conditions}
+    avg_switch_count_data = {c: condition_avg_switch_counts.get(c, []) for c in conditions}
+
+    # 使用 StatisticalAnalyzer 进行分析
+    avg_switch_time_analysis = StatisticalAnalyzer.full_analysis(
+        avg_switch_time_data, "C1/C2/C3 平均切换时间 (Avg Switch Time per Participant)", alpha, conditions
+    )
+    avg_switch_count_analysis = StatisticalAnalyzer.full_analysis(
+        avg_switch_count_data, "C1/C2/C3 平均切换次数 (Avg Switch Count per Participant)", alpha, conditions
+    )
+
+    return {
+        'avg_switch_time': avg_switch_time_analysis,
+        'avg_switch_count': avg_switch_count_analysis
+    }
+
+
+def save_statistical_results(analysis_results, output_dir, timestamp):
+    """
+    保存统计分析结果到TXT文件
+
+    Args:
+        analysis_results: analyze_switch_significance的返回结果
+        output_dir: 输出目录
+        timestamp: 时间戳
+    """
+    txt_path = os.path.join(output_dir, f"statistical_analysis_{timestamp}.txt")
+
+    with open(txt_path, 'w', encoding='utf-8') as f:
+        f.write("=" * 80 + "\n")
+        f.write("SliderType 切换分析结果（含统计检验）\n")
+        f.write("=" * 80 + "\n")
+        f.write(f"分析时间: {timestamp}\n")
+        f.write("分析内容: SliderType切换时间和切换次数的条件间差异\n")
+        f.write("数据聚合方式: 每个参与者在每个条件下的平均值作为一个样本\n")
+
+        # 一、平均切换时间的显著性检验
+        f.write("\n" + "=" * 80 + "\n")
+        f.write("一、平均切换时间 (Avg Switch Time per Participant)\n")
+        f.write("    说明: 每个参与者在该条件下所有切换时间的平均值\n")
+        f.write("=" * 80 + "\n")
+        f.write(analysis_results['avg_switch_time']['text'])
+
+        # 二、平均切换次数的显著性检验
+        f.write("\n\n" + "=" * 80 + "\n")
+        f.write("二、平均切换次数 (Avg Switch Count per Participant)\n")
+        f.write("    说明: 每个参与者在该条件下所有CSV文件切换次数的平均值\n")
+        f.write("=" * 80 + "\n")
+        f.write(analysis_results['avg_switch_count']['text'])
+
+        # 说明
+        f.write("\n\n" + "=" * 80 + "\n")
+        f.write("三、分析说明\n")
+        f.write("=" * 80 + "\n\n")
+        f.write("说明：\n")
+        f.write("  - 样本量: 每个条件24个样本（每个参与者一个平均值）\n")
+        f.write("  - 平均切换时间: 参与者在该条件下所有SliderType切换的平均时间（秒）\n")
+        f.write("  - 平均切换次数: 参与者在该条件下每个CSV文件的平均切换次数\n")
+        f.write("  - 正态性检验：Shapiro-Wilk Test (α = 0.05)\n")
+        f.write("  - 主效应检验：根据正态性选择 ANOVA 或 Friedman 检验\n")
+        f.write("  - 事后检验：配对t检验或Wilcoxon Signed-Rank Test + Bonferroni校正\n")
+        f.write("  - Bonferroni校正：α = 0.05 / 3 = 0.0167\n")
+        f.write("=" * 80 + "\n")
+
+    print(f"  Statistical results saved to: {txt_path}")
+
+
 def analyze_switch_data():
     """
     分析切换数据的主函数
@@ -107,9 +192,11 @@ def analyze_switch_data():
     # 数据文件夹路径
     data_root = AnalysisConfig.DATA_ROOT
 
-    # 存储数据结构
-    condition_switch_times = defaultdict(list)  # {Condition: [所有切换时间]}
-    condition_switch_counts = defaultdict(list)  # {Condition: [每个CSV的切换次数]}
+    # 存储数据结构（按参与者-条件聚合）
+    # {(Participant, Condition): [所有切换时间]}
+    participant_condition_switch_times = defaultdict(list)
+    # {(Participant, Condition): [所有切换次数]}
+    participant_condition_switch_counts = defaultdict(list)
 
     # 自动检测所有P开头的参与者文件夹
     participant_folders = DataLoader.get_participant_folders()
@@ -157,14 +244,15 @@ def analyze_switch_data():
                 switch_rows = df[df['IsSwitchEvent'] == True]
                 switch_count = len(switch_rows)
 
-                # 记录切换次数
-                condition_switch_counts[condition].append(switch_count)
+                # 记录切换次数（按参与者-条件聚合）
+                key = (participant, condition)
+                participant_condition_switch_counts[key].append(switch_count)
 
                 # 计算每次切换的时间
                 for idx in switch_rows.index:
                     if idx > 0:  # 确保有上一行
                         switch_time = df.loc[idx, 'PanelDuration'] - df.loc[idx - 1, 'PanelDuration']
-                        condition_switch_times[condition].append(switch_time)
+                        participant_condition_switch_times[key].append(switch_time)
 
                         # 记录详细结果
                         detailed_results.append({
@@ -179,12 +267,32 @@ def analyze_switch_data():
             except Exception as e:
                 print(f"  Error: Failed to read {csv_file}: {e}")
 
+    # 聚合数据：计算每个参与者在每个条件下的平均切换时间和平均切换次数
+    # {Condition: [每个参与者的平均切换时间]}
+    condition_avg_switch_times = defaultdict(list)
+    # {Condition: [每个参与者的平均切换次数]}
+    condition_avg_switch_counts = defaultdict(list)
+
+    for participant in participant_folders:
+        for condition in ['C1', 'C2', 'C3']:
+            key = (participant, condition)
+
+            # 计算该参与者在该条件下的平均切换时间
+            if key in participant_condition_switch_times and participant_condition_switch_times[key]:
+                avg_time = sum(participant_condition_switch_times[key]) / len(participant_condition_switch_times[key])
+                condition_avg_switch_times[condition].append(avg_time)
+
+            # 计算该参与者在该条件下的平均切换次数
+            if key in participant_condition_switch_counts and participant_condition_switch_counts[key]:
+                avg_count = sum(participant_condition_switch_counts[key]) / len(participant_condition_switch_counts[key])
+                condition_avg_switch_counts[condition].append(avg_count)
+
     # 计算每个条件的统计数据
     print("\n" + "=" * 60)
     print("Analysis Results: SliderType Switch Statistics")
     print("=" * 60)
 
-    if not condition_switch_times:
+    if not condition_avg_switch_times:
         print("No data found")
         return
 
@@ -198,33 +306,32 @@ def analyze_switch_data():
         CSVExporter.save_dataframe(detailed_df, detailed_output_file,
                                    sort_columns=['Participant', 'Condition'])
 
-    # 计算汇总统计
+    # 计算汇总统计（按参与者聚合后的数据）
     summary_results = []
-    sorted_conditions = sorted(condition_switch_times.keys(), key=lambda x: int(x[1:]))
+    conditions = ['C1', 'C2', 'C3']
 
-    for condition in sorted_conditions:
-        switch_times = condition_switch_times[condition]
-        switch_counts = condition_switch_counts[condition]
+    for condition in conditions:
+        avg_times = condition_avg_switch_times.get(condition, [])
+        avg_counts = condition_avg_switch_counts.get(condition, [])
 
-        avg_switch_time = sum(switch_times) / len(switch_times) if switch_times else 0
-        avg_switch_count = sum(switch_counts) / len(switch_counts) if switch_counts else 0
-        std_switch_time = pd.Series(switch_times).std() if switch_times else 0
+        avg_switch_time = sum(avg_times) / len(avg_times) if avg_times else 0
+        avg_switch_count = sum(avg_counts) / len(avg_counts) if avg_counts else 0
+        std_switch_time = pd.Series(avg_times).std() if avg_times else 0
+        std_switch_count = pd.Series(avg_counts).std() if avg_counts else 0
 
         summary_results.append({
             'Condition': condition,
-            'Total_Switches': len(switch_times),
             'Avg_SwitchTime': avg_switch_time,
             'Std_SwitchTime': std_switch_time,
             'Avg_SwitchCount': avg_switch_count,
-            'Sample_Count': len(switch_counts)
+            'Std_SwitchCount': std_switch_count,
+            'Sample_Count': len(avg_times)
         })
 
         print(f"\n{condition}:")
-        print(f"  Total switches: {len(switch_times)}")
-        print(f"  Average switch time: {avg_switch_time:.4f}s")
-        print(f"  Std dev switch time: {std_switch_time:.4f}s")
-        print(f"  Average switch count per CSV: {avg_switch_count:.2f}")
-        print(f"  Sample count (CSVs): {len(switch_counts)}")
+        print(f"  Average switch time: {avg_switch_time:.4f}s (std: {std_switch_time:.4f})")
+        print(f"  Average switch count: {avg_switch_count:.2f} (std: {std_switch_count:.2f})")
+        print(f"  Sample count (participants): {len(avg_times)}")
 
     # 保存汇总结果到CSV
     summary_output_file = path_manager.get_csv_path("switch_analysis", timestamp, suffix="summary")
@@ -236,6 +343,16 @@ def analyze_switch_data():
     # 生成可视化图表
     print("Generating visualization chart...")
     create_visualization(summary_df, output_dir, file_prefix)
+
+    # 执行统计分析
+    print("\nPerforming statistical analysis...")
+    analysis_results = analyze_switch_significance(
+        condition_avg_switch_times, condition_avg_switch_counts, alpha=0.05
+    )
+
+    # 保存统计分析结果
+    print("Saving statistical analysis results...")
+    save_statistical_results(analysis_results, output_dir, timestamp)
 
 
 if __name__ == "__main__":
