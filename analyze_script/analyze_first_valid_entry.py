@@ -160,7 +160,11 @@ def load_data():
     加载所有参与者的数据
 
     Returns:
-        tuple: (data_by_condition, data_by_task, detailed_data)
+        tuple: (data_by_condition, data_by_task, detailed_data, data_by_participant_condition)
+        - data_by_condition: 按Condition分组的原始trial数据
+        - data_by_task: 按(Condition, Task)分组的原始trial数据
+        - detailed_data: 详细数据列表
+        - data_by_participant_condition: 按(Participant, Condition)聚合后的平均值数据，用于显著性分析
     """
     data_root = AnalysisConfig.DATA_ROOT
 
@@ -258,7 +262,36 @@ def load_data():
             print(f"  {condition}-{task}: {count} trials")
     print("=" * 60)
 
-    return data_by_condition, data_by_task, detailed_data
+    # 按 (Participant, Condition) 聚合数据，计算每个被试者在每个条件下的平均值
+    # 用于显著性分析，样本容量 = 被试数 × 条件数 = 8 × 3 = 24
+    data_by_participant_condition = {'C1': [], 'C2': [], 'C3': []}
+
+    # 将detailed_data转为DataFrame便于聚合
+    if detailed_data:
+        df_detailed = pd.DataFrame(detailed_data)
+        # 按 Participant 和 Condition 分组，计算各指标的平均值
+        grouped = df_detailed.groupby(['Participant', 'Condition']).agg({
+            'BeforeTime': 'mean',
+            'BeforePath': 'mean',
+            'AfterTime': 'mean',
+            'AfterPath': 'mean'
+        }).reset_index()
+
+        # 将聚合后的数据按Condition分组
+        for _, row in grouped.iterrows():
+            condition = row['Condition']
+            data_by_participant_condition[condition].append((
+                row['BeforeTime'],
+                row['BeforePath'],
+                row['AfterTime'],
+                row['AfterPath']
+            ))
+
+        print("\nData Statistics for Significance Analysis (aggregated by Participant-Condition):")
+        for condition in ['C1', 'C2', 'C3']:
+            print(f"  {condition}: {len(data_by_participant_condition[condition])} samples (one per participant)")
+
+    return data_by_condition, data_by_task, detailed_data, data_by_participant_condition
 
 
 def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp):
@@ -563,12 +596,13 @@ def plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
     Visualizer.save_figure(output_file, dpi=300)
 
 
-def analyze_conditions_total(data_by_condition, alpha=0.05):
+def analyze_conditions_total(data_by_participant_condition, alpha=0.05):
     """
     分析C1/C2/C3的总time和总path
 
     Args:
-        data_by_condition: {Condition: [(before_time, before_path, after_time, after_path), ...], ...}
+        data_by_participant_condition: {Condition: [(before_time, before_path, after_time, after_path), ...], ...}
+            已按(Participant, Condition)聚合的数据，每个被试在每个条件下一个样本
         alpha: 显著性水平
 
     Returns:
@@ -582,13 +616,13 @@ def analyze_conditions_total(data_by_condition, alpha=0.05):
     # 构建总time数据
     total_time_data = {}
     for condition in conditions:
-        data_list = data_by_condition[condition]
+        data_list = data_by_participant_condition[condition]
         total_time_data[condition] = [d[0] + d[2] for d in data_list]
 
     # 构建总path数据
     total_path_data = {}
     for condition in conditions:
-        data_list = data_by_condition[condition]
+        data_list = data_by_participant_condition[condition]
         total_path_data[condition] = [d[1] + d[3] for d in data_list]
 
     # 使用 StatisticalAnalyzer 进行分析
@@ -605,13 +639,14 @@ def analyze_conditions_total(data_by_condition, alpha=0.05):
     }
 
 
-def analyze_before_after_paired(data_by_condition, alpha=0.05):
+def analyze_before_after_paired(data_by_participant_condition, alpha=0.05):
     """
     分析before和after的time和path (配对检验，按条件两两比较)
     先做Friedman检验，再进行Bonferroni校正的两两比较
 
     Args:
-        data_by_condition: {Condition: [(before_time, before_path, after_time, after_path), ...], ...}
+        data_by_participant_condition: {Condition: [(before_time, before_path, after_time, after_path), ...], ...}
+            已按(Participant, Condition)聚合的数据，每个被试在每个条件下一个样本
         alpha: 显著性水平
 
     Returns:
@@ -625,10 +660,10 @@ def analyze_before_after_paired(data_by_condition, alpha=0.05):
     conditions = ['C1', 'C2', 'C3']
 
     # 构建各指标的数据字典
-    before_time_data = {c: [d[0] for d in data_by_condition[c]] for c in conditions}
-    after_time_data = {c: [d[2] for d in data_by_condition[c]] for c in conditions}
-    before_path_data = {c: [d[1] for d in data_by_condition[c]] for c in conditions}
-    after_path_data = {c: [d[3] for d in data_by_condition[c]] for c in conditions}
+    before_time_data = {c: [d[0] for d in data_by_participant_condition[c]] for c in conditions}
+    after_time_data = {c: [d[2] for d in data_by_participant_condition[c]] for c in conditions}
+    before_path_data = {c: [d[1] for d in data_by_participant_condition[c]] for c in conditions}
+    after_path_data = {c: [d[3] for d in data_by_participant_condition[c]] for c in conditions}
 
     # 使用 StatisticalAnalyzer 进行分析
     return {
@@ -724,7 +759,7 @@ def analyze_first_valid_entry():
         return
 
     # 加载数据
-    data_by_condition, data_by_task, detailed_data = load_data()
+    data_by_condition, data_by_task, detailed_data, data_by_participant_condition = load_data()
 
     # 检查是否有数据
     if data_by_condition is None or all(len(data_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
@@ -819,13 +854,13 @@ def analyze_first_valid_entry():
     print("\nGenerating visualization chart...")
     plot_horizontal_bars(data_by_condition, data_by_task, output_dir, timestamp)
 
-    # 执行统计分析
+    # 执行统计分析（使用按Participant-Condition聚合后的数据，样本容量=被试数×条件数=24）
     print("\nPerforming statistical analysis...")
     print("  Analyzing C1/C2/C3 total time and path...")
-    conditions_results = analyze_conditions_total(data_by_condition, alpha=0.05)
+    conditions_results = analyze_conditions_total(data_by_participant_condition, alpha=0.05)
 
     print("  Analyzing before/after time and path...")
-    before_after_results = analyze_before_after_paired(data_by_condition, alpha=0.05)
+    before_after_results = analyze_before_after_paired(data_by_participant_condition, alpha=0.05)
 
     # 保存统计分析结果
     print("\nSaving statistical analysis results...")
