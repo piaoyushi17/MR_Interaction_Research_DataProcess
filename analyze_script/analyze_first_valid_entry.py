@@ -263,7 +263,7 @@ def load_data():
     print("=" * 60)
 
     # 按 (Participant, Condition) 聚合数据，计算每个被试者在每个条件下的平均值
-    # 用于显著性分析，样本容量 = 被试数 × 条件数 = 8 × 3 = 24
+    # 用于显著性分析，每个条件的样本量 = 被试数（每个被试在该条件下一个平均值）
     data_by_participant_condition = {'C1': [], 'C2': [], 'C3': []}
 
     # 将detailed_data转为DataFrame便于聚合

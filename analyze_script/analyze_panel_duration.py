@@ -247,12 +247,13 @@ def create_visualization(summary_df, output_dir, file_prefix):
     Visualizer.save_figure(output_image, dpi=300)
 
 
-def analyze_by_condition(condition_only_data, alpha=0.05):
+def analyze_by_condition(aggregated_condition_data, alpha=0.05):
     """
     对按Condition分组的数据进行显著性检验
 
     Args:
-        condition_only_data: {Condition: {'panel_duration': [], 'stage1': [], 'stage2': [], 'stage3': []}}
+        aggregated_condition_data: {Condition: {'panel_duration': [], 'stage1': [], 'stage2': [], 'stage3': []}}
+            已按(Participant, Condition)聚合的数据，每个被试在每个条件下一个样本
         alpha: 显著性水平
 
     Returns:
@@ -263,25 +264,25 @@ def analyze_by_condition(condition_only_data, alpha=0.05):
     results = {}
 
     # 分析 PanelDuration
-    panel_duration_data = {c: condition_only_data[c]['panel_duration'] for c in conditions}
+    panel_duration_data = {c: aggregated_condition_data[c]['panel_duration'] for c in conditions}
     results['panel_duration'] = StatisticalAnalyzer.full_analysis(
         panel_duration_data, "PanelDuration (总用时) 条件间比较", alpha, conditions
     )
 
     # 分析 Stage1
-    stage1_data = {c: condition_only_data[c]['stage1'] for c in conditions}
+    stage1_data = {c: aggregated_condition_data[c]['stage1'] for c in conditions}
     results['stage1'] = StatisticalAnalyzer.full_analysis(
         stage1_data, "Stage1 (初始化到首次slider变化) 条件间比较", alpha, conditions
     )
 
     # 分析 Stage2
-    stage2_data = {c: condition_only_data[c]['stage2'] for c in conditions}
+    stage2_data = {c: aggregated_condition_data[c]['stage2'] for c in conditions}
     results['stage2'] = StatisticalAnalyzer.full_analysis(
         stage2_data, "Stage2 (slider调节时间) 条件间比较", alpha, conditions
     )
 
     # 分析 Stage3
-    stage3_data = {c: condition_only_data[c]['stage3'] for c in conditions}
+    stage3_data = {c: aggregated_condition_data[c]['stage3'] for c in conditions}
     results['stage3'] = StatisticalAnalyzer.full_analysis(
         stage3_data, "Stage3 (最后确认时间) 条件间比较", alpha, conditions
     )
@@ -372,8 +373,10 @@ def analyze_data():
     condition_handler_data = defaultdict(list)
     # 存储三个阶段的数据: {(Condition, HandlerIndex): {'stage1': [], 'stage2': [], 'stage3': [], 'intensity': [], 'non_intensity': []}}
     stage_data = defaultdict(lambda: {'stage1': [], 'stage2': [], 'stage3': [], 'intensity': [], 'non_intensity': []})
-    # 按Condition分组的数据（用于显著性检验）
+    # 按Condition分组的数据（原始trial数据，用于可视化）
     condition_only_data = defaultdict(lambda: {'panel_duration': [], 'stage1': [], 'stage2': [], 'stage3': []})
+    # 按(Participant, Condition)分组的数据（用于聚合后进行显著性检验）
+    participant_condition_data = defaultdict(lambda: {'panel_duration': [], 'stage1': [], 'stage2': [], 'stage3': []})
 
     # 自动检测所有P开头的参与者文件夹
     participant_folders = DataLoader.get_participant_folders()
@@ -475,11 +478,17 @@ def analyze_data():
                     stage_data[(condition, handler_index)]['intensity'].append(intensity_duration)
                     stage_data[(condition, handler_index)]['non_intensity'].append(non_intensity_duration)
 
-                    # 按Condition分组存储（用于显著性检验）
+                    # 按Condition分组存储（用于可视化）
                     condition_only_data[condition]['panel_duration'].append(total_duration)
                     condition_only_data[condition]['stage1'].append(stage1)
                     condition_only_data[condition]['stage2'].append(stage2)
                     condition_only_data[condition]['stage3'].append(stage3)
+
+                    # 按(Participant, Condition)分组存储（用于聚合后进行显著性检验）
+                    participant_condition_data[(participant, condition)]['panel_duration'].append(total_duration)
+                    participant_condition_data[(participant, condition)]['stage1'].append(stage1)
+                    participant_condition_data[(participant, condition)]['stage2'].append(stage2)
+                    participant_condition_data[(participant, condition)]['stage3'].append(stage3)
 
                     # 记录详细结果
                     detailed_results.append({
@@ -573,13 +582,31 @@ def analyze_data():
     print("\nGenerating visualization chart...")
     create_visualization(summary_df, output_dir, file_prefix)
 
+    # ===== 聚合数据用于显著性分析 =====
+    # 按(Participant, Condition)聚合，计算每个被试在每个条件下的平均值
+    # 每个条件的样本量 = 被试数（每个被试在该条件下一个平均值）
+    aggregated_condition_data = defaultdict(lambda: {'panel_duration': [], 'stage1': [], 'stage2': [], 'stage3': []})
+
+    for (participant, condition), data in participant_condition_data.items():
+        # 计算该被试在该条件下各指标的平均值
+        if data['panel_duration']:
+            aggregated_condition_data[condition]['panel_duration'].append(np.mean(data['panel_duration']))
+            aggregated_condition_data[condition]['stage1'].append(np.mean(data['stage1']))
+            aggregated_condition_data[condition]['stage2'].append(np.mean(data['stage2']))
+            aggregated_condition_data[condition]['stage3'].append(np.mean(data['stage3']))
+
+    print("\n" + "=" * 60)
+    print("Data Statistics for Significance Analysis (aggregated by Participant-Condition):")
+    for condition in ['C1', 'C2', 'C3']:
+        print(f"  {condition}: {len(aggregated_condition_data[condition]['panel_duration'])} samples (one per participant)")
+
     # ===== 执行统计分析 =====
     print("\n" + "=" * 60)
     print("Performing statistical analysis...")
     print("=" * 60)
 
     print("  Analyzing PanelDuration and Stages by Condition...")
-    analysis_results = analyze_by_condition(condition_only_data, alpha=0.05)
+    analysis_results = analyze_by_condition(aggregated_condition_data, alpha=0.05)
 
     # 保存统计分析结果
     print("\nSaving statistical analysis results...")
