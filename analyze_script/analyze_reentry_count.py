@@ -1,111 +1,189 @@
 #!/usr/bin/env python3
 """
-分析首次进入有效区间后，IsInRange从False变True的次数（重新进入次数）
-以及在区间外时的偏差统计
+分析首次进入有效区间后（HasFirstValid=True），IsInRange从False变True的次数（重新进入次数）
+以及在区间外时的偏差统计（越界严重度）。
+
+本脚本不引入任何额外去抖/防抖逻辑：完全使用Unity/Pico官方输入实现产生的原始 IsInRange 跳变结果。
+
+新增：
+- OutOfRangeTime（区间外持续时间，秒）
+- MeanDeviationTW（时间加权平均超额误差）
+- MeanDeviationSample（按采样点平均超额误差，用于对照）
+- 对上述各指标按“被试内三条件（C1/C2/C3）”进行 Friedman + 配对 Wilcoxon(Bonferroni) 显著性分析
+- 同时增加 FinalInRangeRate（最后一条在区间内的slider样本比例）的显著性分析
 """
 
 import os
 import pandas as pd
 import numpy as np
-from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter, StatisticalAnalyzer
+import sys
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
 
-# 配置matplotlib支持中文
 Visualizer.setup_matplotlib()
+
+# ===================== 统计检验（统一非参数 + 常数保护） =====================
+from scipy.stats import friedmanchisquare, wilcoxon
+
+def _is_constant(x, eps=1e-12):
+    x = np.asarray(x, dtype=float)
+    x = x[~np.isnan(x)]
+    if len(x) == 0:
+        return True
+    return float(np.nanmax(x) - np.nanmin(x)) <= eps
+
+def _paired_nonparametric_report(data_by_cond, label, alpha=0.05, conditions=('C1','C2','C3')):
+    """被试内三条件：Friedman + Wilcoxon(配对) + Bonferroni。自动跳过常数输入。"""
+    c1, c2, c3 = [np.asarray(data_by_cond[c], dtype=float) for c in conditions]
+    # 常数保护：如果三条件都无方差且数值完全相同，则显著性检验不适用
+    if _is_constant(c1) and _is_constant(c2) and _is_constant(c3) and np.allclose(c1, c2, equal_nan=True) and np.allclose(c2, c3, equal_nan=True):
+        return (
+            f"【统计检验】{label}\n"
+            f"  该指标在 C1/C2/C3 中均为常数（无方差且相同），不适用显著性检验。仅报告描述性统计。\n"
+        )
+
+    out = []
+    out.append(f"【统计检验】{label}")
+    # Friedman
+    try:
+        stat, p = friedmanchisquare(c1, c2, c3)
+        out.append(f"  Friedman: chi2={stat:.6f}, p={p:.6g}")
+    except Exception as e:
+        out.append(f"  Friedman: failed ({e})")
+        p = np.nan
+
+    # Post-hoc Wilcoxon
+    out.append("  事后检验：Wilcoxon Signed-Rank（配对）+ Bonferroni 校正")
+    pairs = [(conditions[0], conditions[1]), (conditions[0], conditions[2]), (conditions[1], conditions[2])]
+    alpha_corr = alpha / len(pairs)
+    for a, b in pairs:
+        xa = np.asarray(data_by_cond[a], dtype=float)
+        xb = np.asarray(data_by_cond[b], dtype=float)
+        # 若两组完全相同（差值全0），wilcoxon 会报错；此时 p=1
+        try:
+            if np.allclose(xa, xb, equal_nan=True):
+                w_stat, pw = 0.0, 1.0
+            else:
+                w_stat, pw = wilcoxon(xa, xb, zero_method='wilcox', alternative='two-sided', mode='auto')
+            sig = "*" if (pw < alpha_corr) else "n.s."
+            out.append(f"    {a} vs {b}: W={w_stat:.6f}, p={pw:.6g} (alpha={alpha_corr:.6g}) -> {sig}")
+        except Exception as e:
+            out.append(f"    {a} vs {b}: failed ({e})")
+    out.append("")
+    return "\n".join(out)
+
+# ======================================================================
+
+
 
 
 def analyze_single_csv(file_path):
     """
-    分析单个CSV文件，统计每个SliderType在首次进入有效区间后的重新进入次数和偏差
+    分析单个CSV文件，统计每个SliderType在首次进入有效区间后的重新进入次数和偏差（越界严重度）
+
+    重要口径（不引入额外防抖）：
+      1) 重新进入次数：首次进入后，IsInRange 从 False -> True 的次数（原始计数）
+      2) 超额误差（excess error）：deviation_excess = max(0, |value-opt| - range)
+      3) MeanDeviationTW：仅在区间外段，按时间加权的平均超额误差（推荐解释口径）
+      4) MeanDeviationSample：仅在区间外点，按采样点均值（对照/审计）
+      5) OutOfRangeTime：仅在区间外段，累计持续时间（秒）
+      6) panel_end_time 用CSV最后一行 PanelDuration（panel销毁时追加），把最后状态持续到结束纳入时间统计
 
     Returns:
-        list: 每个SliderType一个字典 [{
-            'slider_type': SliderType名称,
-            'reentry_count': 重新进入次数（首次进入后从False变True的次数）,
-            'out_of_range_count': 首次进入后在区间外的采样点数,
-            'max_deviation': 区间外的最大偏差,
-            'mean_deviation': 区间外的平均偏差,
-            'has_first_valid': 是否有首次进入有效区间
-        }, ...]
-        或 None（如果文件无效）
+        list[dict] or None
     """
     try:
         df = pd.read_csv(file_path)
 
-        # 检查必要的列
-        required_cols = ['IsInRange', 'SliderType', 'SliderValue', 'OptimalValue', 'RangeValue']
+        required_cols = ['IsInRange','SliderType','SliderValue','OptimalValue','RangeValue','PanelDuration']
         if not all(col in df.columns for col in required_cols):
             return None
-
-        # 排除最后一行（用于记录总持续时间）
         if len(df) <= 1:
             return None
+
+        panel_end_time = float(df['PanelDuration'].iloc[-1])
         df = df.iloc[:-1].reset_index(drop=True)
 
-        # 获取所有不同的SliderType
-        slider_types = df['SliderType'].unique()
-
+        slider_types = df['SliderType'].dropna().unique()
         results = []
 
-        # 对每个SliderType分析
         for slider_type in slider_types:
-            # 筛选出该SliderType的所有行
             type_df = df[df['SliderType'] == slider_type].reset_index(drop=True)
-
             if len(type_df) == 0:
                 continue
 
-            # 找到第一次IsInRange为True的位置
-            first_valid_idx = None
-            for i in range(len(type_df)):
-                if type_df['IsInRange'].iloc[i] == True:
-                    first_valid_idx = i
-                    break
+            in_range = type_df['IsInRange'].astype(bool).tolist()
+            final_in_range = bool(type_df['IsInRange'].astype(bool).iloc[-1])
+            first_valid_idx = next((i for i, v in enumerate(in_range) if v), None)
 
-            # 如果从未进入有效区间
             if first_valid_idx is None:
+                # 从未进入：进入后指标不可定义
                 results.append({
                     'slider_type': slider_type,
+                    'has_first_valid': False,
+                    'final_in_range': bool(final_in_range),
                     'reentry_count': 0,
                     'out_of_range_count': 0,
+                    'out_of_range_time': 0.0,
                     'max_deviation': np.nan,
-                    'mean_deviation': np.nan,
-                    'has_first_valid': False
+                    'mean_deviation_time_weighted': np.nan,
+                    'mean_deviation_sample': np.nan,
                 })
                 continue
 
-            # 分析首次进入后的数据
-            after_first_df = type_df.iloc[first_valid_idx:].reset_index(drop=True)
+            after_df = type_df.iloc[first_valid_idx:].reset_index(drop=True)
 
-            # 统计重新进入次数：IsInRange从False变True的次数
+            dev = (after_df['SliderValue'] - after_df['OptimalValue']).abs() - after_df['RangeValue']
+            dev = dev.clip(lower=0).astype(float).to_numpy()
+
+            t = after_df['PanelDuration'].astype(float).to_numpy()
+            inr = after_df['IsInRange'].astype(bool).to_numpy()
+
+            if len(t) == 0:
+                continue
+
+            # 扩展到 panel_end_time：最后状态持续到结束
+            t_ext = np.append(t, panel_end_time)
+            dev_ext = np.append(dev, dev[-1])
+            inr_ext = np.append(inr, inr[-1])
+
+            # 1) 原始重新进入次数：首次进入后，False->True 的次数
             reentry_count = 0
-            for i in range(1, len(after_first_df)):
-                prev_in_range = after_first_df['IsInRange'].iloc[i - 1]
-                curr_in_range = after_first_df['IsInRange'].iloc[i]
-                if prev_in_range == False and curr_in_range == True:
+            for i in range(1, len(inr)):
+                if (not bool(inr[i - 1])) and bool(inr[i]):
                     reentry_count += 1
 
-            # 统计区间外的偏差
-            out_of_range_df = after_first_df[after_first_df['IsInRange'] == False]
-            out_of_range_count = len(out_of_range_df)
+            # 2) 区间外统计（时间加权）
+            out_of_range_count = int((~inr).sum())
+            max_dev = float(np.max(dev_ext)) if len(dev_ext) else np.nan
+            mean_dev_sample = float(dev[inr == False].mean()) if out_of_range_count > 0 else np.nan
 
-            if out_of_range_count > 0:
-                # 计算偏差：|SliderValue - OptimalValue| - RangeValue
-                deviations = abs(out_of_range_df['SliderValue'] - out_of_range_df['OptimalValue']) - out_of_range_df['RangeValue']
-                # 偏差应该是正值（超出范围的部分）
-                deviations = deviations.clip(lower=0)
-                max_deviation = deviations.max()
-                mean_deviation = deviations.mean()
-            else:
-                max_deviation = np.nan
-                mean_deviation = np.nan
+            out_time = 0.0
+            area_out = 0.0  # ∫ deviation_excess dt（仅区间外）
+
+            for i in range(len(t_ext) - 1):
+                dt = float(t_ext[i + 1] - t_ext[i])
+                if dt <= 0:
+                    continue
+                dev_trap = 0.5 * float(dev_ext[i] + dev_ext[i + 1])
+                # 只要该时间段两端任一端在区间外，就视为区间外段（保守并集）
+                is_out = (not bool(inr_ext[i])) or (not bool(inr_ext[i + 1]))
+                if is_out and dev_trap > 0:
+                    out_time += dt
+                    area_out += dev_trap * dt
+
+            mean_dev_time_weighted = (area_out / out_time) if out_time > 0 else np.nan
 
             results.append({
                 'slider_type': slider_type,
-                'reentry_count': reentry_count,
-                'out_of_range_count': out_of_range_count,
-                'max_deviation': max_deviation,
-                'mean_deviation': mean_deviation,
-                'has_first_valid': True
+                'has_first_valid': True,
+                'final_in_range': bool(final_in_range),
+                'reentry_count': int(reentry_count),
+                'out_of_range_count': int(out_of_range_count),
+                'out_of_range_time': float(out_time),
+                'max_deviation': float(max_dev),
+                'mean_deviation_time_weighted': float(mean_dev_time_weighted) if not np.isnan(mean_dev_time_weighted) else np.nan,
+                'mean_deviation_sample': float(mean_dev_sample) if not np.isnan(mean_dev_sample) else np.nan,
             })
 
         return results
@@ -115,310 +193,277 @@ def analyze_single_csv(file_path):
         return None
 
 
+def _paired_lists_from_wide(wide, conditions=('C1','C2','C3')):
+    """从宽表里提取配对样本，返回 (valid_participants, {cond:[...]})"""
+    w = wide.copy()
+    valid = w.dropna().index.tolist()
+    valid.sort()
+    out = {}
+    for c in conditions:
+        out[c] = [float(w.loc[p, c]) for p in valid]
+    return valid, out
+
+
 def load_data():
-    """
-    加载所有参与者的数据
-
-    Returns:
-        tuple: (detailed_data, data_by_participant_condition)
-    """
+    """加载所有CSV并返回详细df，以及每个指标的 participant-level 配对数据"""
     data_root = AnalysisConfig.DATA_ROOT
-
-    # 自动检测所有P开头的参与者文件夹
     participant_folders = DataLoader.get_participant_folders()
-
     if not participant_folders:
         print("Error: No participant folders (P01, P02, etc.) found in data directory")
-        return None, None
+        return None, None, None
 
-    print(f"Loading data...")
+    print("Loading data...")
     print(f"Found participant folders: {', '.join(participant_folders)}")
     print("=" * 60)
 
-    # 详细数据列表
-    detailed_data = []
+    detailed_rows = []
 
-    # 遍历每个参与者文件夹
     for participant in participant_folders:
         participant_path = os.path.join(data_root, participant)
         print(f"Processing {participant}...")
-
-        # 获取所有CSV文件
         csv_files = [f for f in os.listdir(participant_path) if f.endswith('.csv')]
 
-        # 处理每个CSV文件
         for csv_file in csv_files:
-            # 提取条件、Task和HandlerIndex
             condition, task, handler_index = DataLoader.extract_condition_task_and_handler_from_filename(csv_file)
-
             if condition is None or task is None or handler_index is None:
                 continue
 
-            # 读取并分析CSV文件
             file_path = os.path.join(participant_path, csv_file)
             results = analyze_single_csv(file_path)
-
-            if results is None or len(results) == 0:
+            if not results:
                 continue
 
-            # results是一个列表，每个SliderType一个字典
-            for result in results:
-                detailed_data.append({
+            for r in results:
+                detailed_rows.append({
                     'Participant': participant,
                     'Condition': condition,
                     'Task': task,
                     'HandlerIndex': handler_index,
-                    'SliderType': result['slider_type'],
+                    'SliderType': r['slider_type'],
                     'File': csv_file,
-                    'HasFirstValid': result['has_first_valid'],
-                    'ReentryCount': result['reentry_count'],
-                    'OutOfRangeCount': result['out_of_range_count'],
-                    'MaxDeviation': result['max_deviation'],
-                    'MeanDeviation': result['mean_deviation']
+
+                    'HasFirstValid': bool(r['has_first_valid']),
+                    'FinalInRange': bool(r.get('final_in_range', False)),
+                    'ReentryCount': r['reentry_count'],
+
+                    'OutOfRangeCount': r['out_of_range_count'],
+                    'OutOfRangeTime': r['out_of_range_time'],
+
+                    'MaxDeviation': r['max_deviation'],
+                    'MeanDeviationTW': r['mean_deviation_time_weighted'],
+                    'MeanDeviationSample': r['mean_deviation_sample'],
                 })
 
-    # 打印统计信息
-    print("\n" + "=" * 60)
-    df_detailed = pd.DataFrame(detailed_data)
-    print(f"Total slider type records: {len(df_detailed)}")
+    df = pd.DataFrame(detailed_rows)
+    if df.empty:
+        return None, None, None
 
-    for condition in ['C1', 'C2', 'C3']:
-        cond_df = df_detailed[df_detailed['Condition'] == condition]
-        total_reentry = cond_df['ReentryCount'].sum()
-        has_reentry = (cond_df['ReentryCount'] > 0).sum()
-        print(f"  {condition}: {len(cond_df)} samples, {has_reentry} with reentry, total reentry count = {total_reentry}")
+    print("\n" + "=" * 60)
+    print(f"Total slider type records: {len(df)}")
+    for c in ['C1','C2','C3']:
+        cond_df = df[df['Condition'] == c]
+        print(f"  {c}: {len(cond_df)} slider samples, HasFirstValid true = {(cond_df['HasFirstValid']==True).sum()}")
     print("=" * 60)
 
-    # 按 (Participant, Condition) 聚合数据
-    data_by_participant_condition = {'C1': [], 'C2': [], 'C3': []}
+    # ===== participant-level 聚合（每个 participant × condition 一个值）=====
+    metrics = {}
 
-    if detailed_data:
-        # 按 Participant 和 Condition 分组，计算总reentry次数
-        grouped = df_detailed.groupby(['Participant', 'Condition']).agg({
-            'ReentryCount': 'sum'
-        }).reset_index()
+    # 只在 HasFirstValid==True 的样本上定义“首次进入后”的指标
+    valid = df[df['HasFirstValid'] == True].copy()
 
-        # 按 Participant 对齐，保证配对
-        wide = grouped.pivot(index='Participant', columns='Condition', values='ReentryCount')
+    # FinalInRangeRate：在每个 participant×condition 下，FinalInRange=True 的比例（分母为该条件下出现的 SliderType 样本数）
+    total_counts = df.groupby(['Participant','Condition']).size().rename('TotalSliders').reset_index()
+    fin_counts = df.groupby(['Participant','Condition'])['FinalInRange'].sum().rename('FinalInRangeSliders').reset_index()
+    fin = pd.merge(total_counts, fin_counts, on=['Participant','Condition'], how='left')
+    fin['FinalInRangeRate'] = fin['FinalInRangeSliders'] / fin['TotalSliders']
+    wide = fin.pivot(index='Participant', columns='Condition', values='FinalInRangeRate')
+    participants, paired = _paired_lists_from_wide(wide)
+    metrics['FinalInRangeRate'] = {'participants': participants, 'data': paired}
 
-        # 只保留三条件都有数据的 participant
-        valid_participants = wide.dropna().index.tolist()
-        valid_participants.sort()
+    # ReentryCount：对同一 participant×condition，把所有 slider 的 reentry 次数求和
+    g_re = valid.groupby(['Participant','Condition'])['ReentryCount'].sum().reset_index()
+    wide = g_re.pivot(index='Participant', columns='Condition', values='ReentryCount')
+    participants, paired = _paired_lists_from_wide(wide)
+    metrics['ReentryCount'] = {'participants': participants, 'data': paired}
 
-        for condition in ['C1', 'C2', 'C3']:
-            data_by_participant_condition[condition] = [
-                float(wide.loc[p, condition])
-                for p in valid_participants
-            ]
+    # OutOfRangeTime：求和（进入后总共在区间外待了多久）
+    g_ot = valid.groupby(['Participant','Condition'])['OutOfRangeTime'].sum().reset_index()
+    wide = g_ot.pivot(index='Participant', columns='Condition', values='OutOfRangeTime')
+    participants, paired = _paired_lists_from_wide(wide)
+    metrics['OutOfRangeTime'] = {'participants': participants, 'data': paired}
 
-        print(f"\nPaired alignment check: {len(valid_participants)} participants kept (C1/C2/C3 all present).")
+    # MaxDeviation：进入后“超额误差”的最大值（跨 slider 取 max；如果该participant×condition 在进入后从未出界，则 max=0）
+    # 向量化实现：只对 OutOfRangeCount>0 的 slider 取 MaxDeviation 的最大值，否则为0
+    tmp_md = valid.copy()
+    tmp_md['MaxDeviationFilled'] = tmp_md['MaxDeviation'].where(tmp_md['OutOfRangeCount'] > 0, np.nan)
+    g_md = tmp_md.groupby(['Participant','Condition'])['MaxDeviationFilled'].max().fillna(0.0).reset_index()
+    g_md = g_md.rename(columns={'MaxDeviationFilled': 'MaxDeviation'})
+    wide = g_md.pivot(index='Participant', columns='Condition', values='MaxDeviation')
+    participants, paired = _paired_lists_from_wide(wide)
+    metrics['MaxDeviation'] = {'participants': participants, 'data': paired}
 
-        print("\nData Statistics for Significance Analysis (aggregated by Participant-Condition):")
-        for condition in ['C1', 'C2', 'C3']:
-            vals = data_by_participant_condition[condition]
-            if vals:
-                print(f"  {condition}: {len(vals)} samples, mean reentry = {np.mean(vals):.2f}")
+    # MeanDeviationTW：按“区间外时间”加权的平均超额误差（跨 slider 汇总）
+    # MeanDeviationTW_agg = sum(MeanDeviationTW_i * OutOfRangeTime_i) / sum(OutOfRangeTime_i)
+    # 说明：这里用向量化groupby计算，避免 DataFrameGroupBy.apply 的 future warning
+    tw_num = (valid['MeanDeviationTW'] * valid['OutOfRangeTime']).groupby([valid['Participant'], valid['Condition']]).sum()
+    tw_den = valid['OutOfRangeTime'].groupby([valid['Participant'], valid['Condition']]).sum()
+    tw = (tw_num / tw_den).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+    g_tw = tw.rename('MeanDeviationTW').reset_index().rename(columns={'level_0':'Participant','level_1':'Condition'})
+    wide = g_tw.pivot(index='Participant', columns='Condition', values='MeanDeviationTW')
+    participants, paired = _paired_lists_from_wide(wide)
+    metrics['MeanDeviationTW'] = {'participants': participants, 'data': paired}
 
-    return detailed_data, data_by_participant_condition
+    # succ_table：participant×condition 的覆盖与最终达标情况（用于导出/审计）
+    has_counts = df.groupby(['Participant','Condition'])['HasFirstValid'].sum().rename('HasFirstValidSliders').reset_index()
+    succ_table = pd.merge(fin, has_counts, on=['Participant','Condition'], how='left')
+
+    return df, metrics, succ_table
 
 
-def save_results(detailed_data, data_by_participant_condition, output_dir, timestamp):
-    """
-    保存分析结果
-    """
-    # 1. 保存详细CSV
+def _write_desc_stats(f, name_cn, metric_key, df, by_condition=True):
+    f.write(f"\n{name_cn}（{metric_key}）\n")
+    f.write("-" * 60 + "\n")
+    if by_condition:
+        for c in ['C1','C2','C3']:
+            sub = df[df['Condition'] == c]
+            vals = pd.to_numeric(sub[metric_key], errors='coerce').dropna()
+            if len(vals) == 0:
+                f.write(f"{c}: N=0\n")
+                continue
+            f.write(f"{c}: N={len(vals)}, mean={vals.mean():.6f}, std={vals.std(ddof=1) if len(vals)>1 else 0:.6f}, median={vals.median():.6f}, min={vals.min():.6f}, max={vals.max():.6f}\n")
+    else:
+        vals = pd.to_numeric(df[metric_key], errors='coerce').dropna()
+        f.write(f"Overall: N={len(vals)}, mean={vals.mean():.6f}, std={vals.std(ddof=1) if len(vals)>1 else 0:.6f}, median={vals.median():.6f}, min={vals.min():.6f}, max={vals.max():.6f}\n")
+
+
+def save_results(df_detailed, metrics, succ_table, output_dir, timestamp):
     print("\nSaving detailed CSV...")
-    detailed_df = pd.DataFrame(detailed_data)
     detailed_csv_path = os.path.join(output_dir, f"reentry_count_{timestamp}_detailed.csv")
-    CSVExporter.save_dataframe(detailed_df, detailed_csv_path)
+    CSVExporter.save_dataframe(df_detailed, detailed_csv_path)
 
-    # 2. 生成汇总数据
-    print("Generating summary CSV...")
-    summary_data = []
+    # summary（按 Condition）
+    summary_rows = []
+    for c in ['C1','C2','C3']:
+        cond_all = df_detailed[df_detailed['Condition'] == c]
+        cond_valid = cond_all[cond_all['HasFirstValid'] == True]
 
-    for condition in ['C1', 'C2', 'C3']:
-        cond_df = detailed_df[detailed_df['Condition'] == condition]
-        # 只统计有首次进入的样本
-        valid_df = cond_df[cond_df['HasFirstValid'] == True]
+        # reentry（原始）
+        re_sum = int(cond_valid['ReentryCount'].sum()) if len(cond_valid) else 0
+        re_mean = float(cond_valid['ReentryCount'].mean()) if len(cond_valid) else np.nan
 
-        sample_count = len(valid_df)
-        total_reentry = valid_df['ReentryCount'].sum()
-        samples_with_reentry = (valid_df['ReentryCount'] > 0).sum()
+        # out-of-range (首次进入后)
+        out_any = cond_valid[cond_valid['OutOfRangeCount'] > 0]
+        max_dev = float(out_any['MaxDeviation'].max()) if len(out_any) else 0.0
+        mean_tw = float(out_any['MeanDeviationTW'].mean()) if len(out_any) else 0.0
 
-        # 聚合后的统计
-        agg_vals = data_by_participant_condition[condition]
-        agg_mean = np.mean(agg_vals) if agg_vals else 0
-        agg_std = np.std(agg_vals, ddof=1) if len(agg_vals) > 1 else 0
-        agg_se = agg_std / np.sqrt(len(agg_vals)) if agg_vals else 0
+        # out_of_range_time（总时长）
+        out_time_sum = float(cond_valid['OutOfRangeTime'].sum()) if len(cond_valid) else 0.0
+        out_time_mean = float(cond_valid['OutOfRangeTime'].mean()) if len(cond_valid) else np.nan
 
-        # 偏差统计（只看有区间外数据的样本）
-        out_df = valid_df[valid_df['OutOfRangeCount'] > 0]
-        if len(out_df) > 0:
-            max_dev_overall = out_df['MaxDeviation'].max()
-            mean_dev_overall = out_df['MeanDeviation'].mean()
-            out_sample_count = len(out_df)
-        else:
-            max_dev_overall = np.nan
-            mean_dev_overall = np.nan
-            out_sample_count = 0
-
-        summary_data.append({
-            'Condition': condition,
-            'SampleCount': sample_count,
-            'SamplesWithReentry': samples_with_reentry,
-            'TotalReentryCount': total_reentry,
-            'AggregatedMean': agg_mean,
-            'AggregatedStd': agg_std,
-            'AggregatedSE': agg_se,
-            'OutOfRangeSampleCount': out_sample_count,
-            'MaxDeviationOverall': max_dev_overall,
-            'MeanDeviationOverall': mean_dev_overall
+        summary_rows.append({
+            'Condition': c,
+            'SliderSamples': int(len(cond_all)),
+            'SliderSamples_HasFirstValid': int(len(cond_valid)),
+            'ReentryCount_Sum': re_sum,
+            'ReentryCount_MeanPerSlider': re_mean,
+            'OutOfRangeTime_Sum': out_time_sum,
+            'OutOfRangeTime_MeanPerSlider': out_time_mean,
+            'MaxDeviation_OverallMax': max_dev,
+            'MeanDeviationTW_MeanAcrossOutSamples': mean_tw,
         })
 
-    summary_df = pd.DataFrame(summary_data)
+    summary_df = pd.DataFrame(summary_rows)
     summary_csv_path = os.path.join(output_dir, f"reentry_count_{timestamp}_summary.csv")
     CSVExporter.save_dataframe(summary_df, summary_csv_path)
 
-    # 3. 执行统计分析
-    print("\nPerforming statistical analysis...")
-    analysis_result = StatisticalAnalyzer.full_analysis(
-        data_by_participant_condition,
-        "重新进入次数 (C1/C2/C3)",
-        alpha=0.05,
-        conditions=['C1', 'C2', 'C3']
-    )
-
-    # 4. 按被试统计详情
-    all_participants = sorted(detailed_df['Participant'].unique())
-
-    # 统计每个被试在每个条件下的重新进入情况
-    participant_stats = []
-    for participant in all_participants:
-        for condition in ['C1', 'C2', 'C3']:
-            p_cond_df = detailed_df[(detailed_df['Participant'] == participant) &
-                                     (detailed_df['Condition'] == condition)]
-            if len(p_cond_df) == 0:
-                continue
-
-            total_reentry = p_cond_df['ReentryCount'].sum()
-            # 有重新进入的slider详情
-            reentry_sliders = p_cond_df[p_cond_df['ReentryCount'] > 0]
-
-            participant_stats.append({
-                'participant': participant,
-                'condition': condition,
-                'total_reentry': total_reentry,
-                'reentry_details': reentry_sliders[['SliderType', 'ReentryCount', 'MaxDeviation', 'MeanDeviation']].to_dict('records') if len(reentry_sliders) > 0 else []
-            })
-
-    # 5. 保存统计分析TXT
+    # ===== statistical analysis =====
     txt_path = os.path.join(output_dir, f"reentry_count_{timestamp}_statistics.txt")
-    with open(txt_path, 'w', encoding='utf-8') as f:
+    with open(txt_path, "w", encoding="utf-8") as f:
         f.write("=" * 80 + "\n")
-        f.write("首次进入有效区间后的重新进入次数分析\n")
-        f.write("=" * 80 + "\n")
-        f.write(f"分析时间: {timestamp}\n")
-        f.write("分析内容: 首次IsInRange为True后，从False变True的次数（重新进入次数）\n")
-        f.write("样本粒度: 每个SliderType为一个样本\n")
-        f.write("\n")
+        f.write("首次进入后稳定性指标统计与显著性分析（无去抖，原始IsInRange跳变）\n")
+        f.write("=" * 80 + "\n\n")
 
-        # 汇总统计
-        f.write("=" * 80 + "\n")
-        f.write("一、汇总统计\n")
-        f.write("=" * 80 + "\n")
-        for row in summary_data:
-            f.write(f"\n{row['Condition']}:\n")
-            f.write(f"  SliderType样本数: {row['SampleCount']}\n")
-            f.write(f"  有重新进入的样本数: {row['SamplesWithReentry']}\n")
-            f.write(f"  总重新进入次数: {row['TotalReentryCount']}\n")
-            f.write(f"  被试聚合后平均值: {row['AggregatedMean']:.2f}\n")
-            f.write(f"  被试聚合后标准差: {row['AggregatedStd']:.2f}\n")
-            f.write(f"  被试聚合后标准误: {row['AggregatedSE']:.2f}\n")
-            f.write(f"\n  区间外偏差统计（首次进入后）:\n")
-            f.write(f"    有区间外数据的样本数: {row['OutOfRangeSampleCount']}\n")
-            if not np.isnan(row['MaxDeviationOverall']):
-                f.write(f"    最大偏差: {row['MaxDeviationOverall']:.4f}\n")
-                f.write(f"    平均偏差: {row['MeanDeviationOverall']:.4f}\n")
-            else:
-                f.write(f"    (无区间外数据)\n")
+        f.write("一、指标定义\n")
+        f.write("-" * 60 + "\n")
+        f.write("1) 重新进入次数(ReentryCount)：首次进入有效区间后，IsInRange 由 False->True 的次数（原始计数）\n")
+        f.write("2) 超额误差(excess error)：max(0, |SliderValue-OptimalValue| - RangeValue)\n")
+        f.write("3) 最大偏差(MaxDeviation)：首次进入后，超额误差的最大值；若进入后从未出界，则为0\n")
+        f.write("4) 平均偏差(TW, MeanDeviationTW)：仅在区间外段，按时间加权的平均超额误差；若进入后从未出界，则为0\n")
+        f.write("5) 区间外时长(OutOfRangeTime)：首次进入后处于区间外（超额误差>0）的累计持续时间（秒）；若从未出界，则为0\n")
+        f.write("6) 最终达标率(FinalInRangeRate)：在该条件下，FinalInRange=True 的 slider 样本比例（反映任务结束时是否仍在区间内）\n\n")
 
-        # 被试详情
-        f.write("\n" + "=" * 80 + "\n")
-        f.write("二、有重新进入的被试详情\n")
-        f.write("=" * 80 + "\n")
+        f.write("二、描述性统计（slider样本层面）\n")
+        f.write("-" * 60 + "\n")
+        # 只看进入后的指标：HasFirstValid==True
+        df_valid = df_detailed[df_detailed['HasFirstValid'] == True].copy()
+        _write_desc_stats(f, "重新进入次数", "ReentryCount", df_valid)
+        _write_desc_stats(f, "区间外时长(秒)", "OutOfRangeTime", df_valid)
 
-        for condition in ['C1', 'C2', 'C3']:
-            f.write(f"\n{condition}:\n")
-            f.write("-" * 40 + "\n")
+        # 偏差：只在 OutOfRangeCount>0 的样本才非0，但这里依然展示全部（未出界会是0或NaN）
+        _write_desc_stats(f, "最大超额偏差", "MaxDeviation", df_valid)
+        _write_desc_stats(f, "平均超额偏差(TW)", "MeanDeviationTW", df_valid)
+        _write_desc_stats(f, "平均超额偏差(采样点)", "MeanDeviationSample", df_valid)
 
-            cond_stats = [s for s in participant_stats if s['condition'] == condition and s['total_reentry'] > 0]
+        f.write("\n三、显著性分析（participant-level，被试内 C1/C2/C3）\n")
+        f.write("-" * 60 + "\n")
+        f.write("主效应：Friedman；事后：配对 Wilcoxon + Bonferroni（alpha=0.05/3=0.0167）\n\n")
 
-            if len(cond_stats) == 0:
-                f.write("  (无重新进入情况)\n")
+        # 逐指标分析
+        metric_labels = {
+            'FinalInRangeRate': "最终达标率(FinalInRangeRate, 最后一条在区间内)",
+            'ReentryCount': "重新进入次数(ReentryCount)",
+            'OutOfRangeTime': "区间外时长(OutOfRangeTime)",
+            'MaxDeviation': "最大超额偏差(MaxDeviation)",
+            'MeanDeviationTW': "平均超额偏差(TW, MeanDeviationTW)",
+        }
+
+        for key, label in metric_labels.items():
+            if key not in metrics:
                 continue
+            data = metrics[key]['data']
+            n = len(metrics[key]['participants'])
+            f.write("=" * 60 + "\n")
+            f.write(f"{label}\n")
+            f.write(f"配对样本量 N={n}（仅包含三条件均有该participant-level值的被试）\n")
+            for c in ['C1','C2','C3']:
+                arr = np.array(data[c], dtype=float)
+                f.write(f"  {c}: mean={arr.mean():.6f}, std={arr.std(ddof=1) if len(arr)>1 else 0:.6f}, median={np.median(arr):.6f}\n")
+            f.write("\n")
+            # 统计检验（Friedman/ANOVA + 事后检验，输出中文报告）
+            f.write(_paired_nonparametric_report(data, f"{label} (C1/C2/C3)", alpha=0.05, conditions=['C1','C2','C3']))
+            f.write("\n\n")
 
-            for stat in cond_stats:
-                f.write(f"\n  {stat['participant']}: 总重新进入 {stat['total_reentry']} 次\n")
-                for detail in stat['reentry_details']:
-                    max_dev = detail['MaxDeviation']
-                    mean_dev = detail['MeanDeviation']
-                    max_dev_str = f"{max_dev:.4f}" if not np.isnan(max_dev) else "N/A"
-                    mean_dev_str = f"{mean_dev:.4f}" if not np.isnan(mean_dev) else "N/A"
-                    f.write(f"    - {detail['SliderType']}: {detail['ReentryCount']}次, "
-                            f"最大偏差={max_dev_str}, 平均偏差={mean_dev_str}\n")
+        # 附：slider层面的覆盖/达标情况（便于解释 FinalInRangeRate / HasFirstValid）
+        f.write("\n四、补充：slider层面覆盖与最终达标情况\n")
+        f.write("-" * 60 + "\n")
+        for c in ['C1','C2','C3']:
+            sub = df_detailed[df_detailed['Condition'] == c]
+            total = len(sub)
+            has_first = int(sub['HasFirstValid'].sum())
+            final_in = int(sub['FinalInRange'].sum())
+            f.write(f"{c}: slider总数={total}, HasFirstValid=True={has_first}, FinalInRange=True={final_in}\n")
 
-        # 显著性分析
-        f.write("\n" + "=" * 80 + "\n")
-        f.write("三、显著性分析\n")
-        f.write("=" * 80 + "\n")
-        f.write(analysis_result['text'])
 
-        f.write("\n\n" + "=" * 80 + "\n")
-        f.write("四、分析说明\n")
-        f.write("=" * 80 + "\n")
-        f.write("\n说明:\n")
-        f.write("  - 重新进入: 首次IsInRange为True后，IsInRange从False变True\n")
-        f.write("  - 偏差计算: |SliderValue - OptimalValue| - RangeValue\n")
-        f.write("  - 本分析使用被试内设计（每个被试经历所有模式）\n")
-        f.write("  - 正态性检验: Shapiro-Wilk Test (α = 0.05)\n")
-        f.write("  - 主效应检验: 根据正态性选择 ANOVA 或 Friedman 检验\n")
-        f.write("  - 事后检验: 配对t检验或Wilcoxon Signed-Rank Test + Bonferroni校正\n")
-        f.write("\n")
-        f.write("=" * 80 + "\n")
-
+    print(f"  Detailed CSV saved to: {detailed_csv_path}")
+    print(f"  Summary CSV saved to: {summary_csv_path}")
     print(f"  Statistical results saved to: {txt_path}")
-
-    return analysis_result
 
 
 def main():
-    """
-    主分析函数
-    """
-    # 生成时间戳
     timestamp = AnalysisConfig.get_timestamp()
-
-    # 创建路径管理器
     path_manager = PathManager("reentry_count")
     output_dir = path_manager.create_output_dir()
-
     print(f"Analysis timestamp: {timestamp}")
 
-    # 检查数据文件夹是否存在
     if not PathManager.check_data_root():
         return
 
-    # 加载数据
-    detailed_data, data_by_participant_condition = load_data()
-
-    # 检查是否有数据
-    if detailed_data is None or len(detailed_data) == 0:
+    df_detailed, metrics, succ_table = load_data()
+    if df_detailed is None:
         print("Error: No data found")
         return
 
-    # 保存结果并执行统计分析
-    save_results(detailed_data, data_by_participant_condition, output_dir, timestamp)
-
+    save_results(df_detailed, metrics, succ_table, output_dir, timestamp)
     print("\nAnalysis completed!")
 
 
