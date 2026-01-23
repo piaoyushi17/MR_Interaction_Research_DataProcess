@@ -47,6 +47,26 @@ def calculate_path_length(df, start_idx, end_idx):
 
     return path_length
 
+def calculate_active_time(df, start_idx, end_idx):
+    """
+    计算指定范围内的“有效调节时间”（Active time）：
+    只累加同一 SliderType 内部连续采样之间的时间差；
+    当 SliderType 切换时，不把跨 slider 的时间算进来。
+    """
+    if start_idx >= end_idx or start_idx < 0 or end_idx >= len(df):
+        return 0.0
+
+    active_time = 0.0
+    for i in range(start_idx + 1, end_idx + 1):
+        # 只有当 SliderType 相同时才累加时间差
+        if df['SliderType'].iloc[i] == df['SliderType'].iloc[i - 1]:
+            dt = df['PanelDuration'].iloc[i] - df['PanelDuration'].iloc[i - 1]
+            if dt > 0:  # 防御：偶发重复/乱序
+                active_time += dt
+
+    return active_time
+
+
 
 def analyze_single_csv(file_path):
     """
@@ -103,14 +123,20 @@ def analyze_single_csv(file_path):
             # 如果该SliderType从未进入有效区间
             if first_valid_idx is None:
                 # 所有时间和路径都算在"before"部分
-                total_time = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_type_idx]
+                total_time = calculate_active_time(df, first_type_idx, last_type_idx)
                 total_path = calculate_path_length(df, first_type_idx, last_type_idx)
+                # 计算elapsed总时长（墙钟时间），用于核对active time
+                total_elapsed = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_type_idx]
                 results.append({
                     'slider_type': slider_type,
                     'before_time': total_time,
                     'before_path': total_path,
                     'after_time': 0.0,
                     'after_path': 0.0,
+                    'before_elapsed': float(total_elapsed),
+                    'after_elapsed': 0.0,
+                    'before_interruption': float(total_elapsed - total_time),
+                    'after_interruption': 0.0,
                     'first_valid_idx': None
                 })
                 continue
@@ -118,26 +144,36 @@ def analyze_single_csv(file_path):
             # 如果该SliderType第一行就已经在有效区间内
             if first_valid_idx == first_type_idx:
                 # 所有时间和路径都算在"after"部分
-                total_time = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_type_idx]
+                total_time = calculate_active_time(df, first_type_idx, last_type_idx)
                 total_path = calculate_path_length(df, first_type_idx, last_type_idx)
+                # 计算elapsed总时长（墙钟时间），用于核对active time
+                total_elapsed = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_type_idx]
                 results.append({
                     'slider_type': slider_type,
                     'before_time': 0.0,
                     'before_path': 0.0,
                     'after_time': total_time,
                     'after_path': total_path,
+                    'before_elapsed': 0.0,
+                    'after_elapsed': float(total_elapsed),
+                    'before_interruption': 0.0,
+                    'after_interruption': float(total_elapsed - total_time),
                     'first_valid_idx': first_type_idx
                 })
                 continue
 
             # 正常情况：计算before和after
             # Before: 从该SliderType第一次出现到第一次进入有效区间
-            before_time = df['PanelDuration'].iloc[first_valid_idx] - df['PanelDuration'].iloc[first_type_idx]
+            before_time = calculate_active_time(df, first_type_idx, first_valid_idx)
             before_path = calculate_path_length(df, first_type_idx, first_valid_idx)
 
             # After: 从第一次进入有效区间到该SliderType最后一次出现
-            after_time = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_valid_idx]
+            after_time  = calculate_active_time(df, first_valid_idx, last_type_idx)
             after_path = calculate_path_length(df, first_valid_idx, last_type_idx)
+
+            # --- elapsed time（墙钟时间，用于核对） ---
+            before_elapsed = df['PanelDuration'].iloc[first_valid_idx] - df['PanelDuration'].iloc[first_type_idx]
+            after_elapsed  = df['PanelDuration'].iloc[last_type_idx] - df['PanelDuration'].iloc[first_valid_idx]
 
             results.append({
                 'slider_type': slider_type,
@@ -145,6 +181,11 @@ def analyze_single_csv(file_path):
                 'before_path': before_path,
                 'after_time': after_time,
                 'after_path': after_path,
+                # 核对字段：Interruption = Elapsed - Active
+                'before_elapsed': float(before_elapsed),
+                'after_elapsed': float(after_elapsed),
+                'before_interruption': float(before_elapsed - before_time),
+                'after_interruption': float(after_elapsed - after_time),
                 'first_valid_idx': first_valid_idx
             })
 
@@ -173,7 +214,7 @@ def load_data():
 
     if not participant_folders:
         print("Error: No participant folders (P01, P02, etc.) found in data directory")
-        return None, None, None
+        return None, None, None, None, ""
 
     print(f"Loading data...")
     print(f"Found participant folders: {', '.join(participant_folders)}")
@@ -245,6 +286,10 @@ def load_data():
                     'BeforePath': result['before_path'],
                     'AfterTime': result['after_time'],
                     'AfterPath': result['after_path'],
+                    'BeforeElapsed': result.get('before_elapsed', np.nan),
+                    'AfterElapsed': result.get('after_elapsed', np.nan),
+                    'BeforeInterruption': result.get('before_interruption', np.nan),
+                    'AfterInterruption': result.get('after_interruption', np.nan),
                     'FirstValidIndex': result['first_valid_idx']
                 })
 
@@ -277,21 +322,77 @@ def load_data():
             'AfterPath': 'mean'
         }).reset_index()
 
-        # 将聚合后的数据按Condition分组
-        for _, row in grouped.iterrows():
-            condition = row['Condition']
-            data_by_participant_condition[condition].append((
-                row['BeforeTime'],
-                row['BeforePath'],
-                row['AfterTime'],
-                row['AfterPath']
-            ))
+        # ====== 关键修正：显式按 Participant 对齐，避免配对错位 ======
+        wide = grouped.pivot(index='Participant', columns='Condition',
+                             values=['BeforeTime', 'BeforePath', 'AfterTime', 'AfterPath'])
+
+        # 只保留三条件都有数据的 participant，保证被试内配对严格成立
+        valid_participants = wide.dropna().index.tolist()
+        valid_participants.sort()
+
+        for condition in ['C1', 'C2', 'C3']:
+            data_by_participant_condition[condition] = [
+                (
+                    float(wide.loc[p, ('BeforeTime', condition)]),
+                    float(wide.loc[p, ('BeforePath', condition)]),
+                    float(wide.loc[p, ('AfterTime', condition)]),
+                    float(wide.loc[p, ('AfterPath', condition)])
+                )
+                for p in valid_participants
+            ]
+
+        print(f"\nPaired alignment check: {len(valid_participants)} participants kept (C1/C2/C3 all present).")
 
         print("\nData Statistics for Significance Analysis (aggregated by Participant-Condition):")
         for condition in ['C1', 'C2', 'C3']:
             print(f"  {condition}: {len(data_by_participant_condition[condition])} samples (one per participant)")
 
-    return data_by_condition, data_by_task, detailed_data, data_by_participant_condition
+    # ====== Active vs Elapsed 核对输出（写入最终TXT）======
+    sanity_text = ""
+    if detailed_data:
+        df_sanity = pd.DataFrame(detailed_data)
+
+        def _summ(x):
+            x = pd.to_numeric(x, errors='coerce').dropna()
+            if len(x) == 0:
+                return {'n': 0, 'mean': 0.0, 'median': 0.0, 'max': 0.0, 'pct_pos': 0.0}
+            eps = 1e-9
+            return {
+                'n': int(len(x)),
+                'mean': float(x.mean()),
+                'median': float(x.median()),
+                'max': float(x.max()),
+                'pct_pos': float((x > eps).mean() * 100.0),
+            }
+
+        def _fmt_block(title, s):
+            return (
+                f"\n{title}\n"
+                f"  N = {s['n']}\n"
+                f"  mean = {s['mean']:.6f}\n"
+                f"  median = {s['median']:.6f}\n"
+                f"  max = {s['max']:.6f}\n"
+                f"  pct(>0) = {s['pct_pos']:.2f}%\n"
+            )
+
+        lines = []
+        lines.append("=" * 80)
+        lines.append("四、Active vs Elapsed 核对输出（Interruption = Elapsed - Active）")
+        lines.append("=" * 80)
+
+        # Overall
+        lines.append(_fmt_block("Overall - BeforeInterruption", _summ(df_sanity['BeforeInterruption'])))
+        lines.append(_fmt_block("Overall - AfterInterruption", _summ(df_sanity['AfterInterruption'])))
+
+        # By condition
+        for c in ['C1', 'C2', 'C3']:
+            sub = df_sanity[df_sanity['Condition'] == c]
+            lines.append(_fmt_block(f"{c} - BeforeInterruption", _summ(sub['BeforeInterruption'])))
+            lines.append(_fmt_block(f"{c} - AfterInterruption", _summ(sub['AfterInterruption'])))
+
+        sanity_text = "\n".join(lines)
+
+    return data_by_condition, data_by_task, detailed_data, data_by_participant_condition, sanity_text
 
 
 def plot_horizontal_bars(data_by_participant_condition, data_by_task, output_dir, timestamp):
@@ -718,7 +819,7 @@ def analyze_before_after_paired(data_by_participant_condition, alpha=0.05):
     }
 
 
-def save_statistical_results(conditions_results, before_after_results, output_dir, timestamp):
+def save_statistical_results(conditions_results, before_after_results, output_dir, timestamp, sanity_text):
     """
     保存统计分析结果到TXT文件
 
@@ -772,6 +873,11 @@ def save_statistical_results(conditions_results, before_after_results, output_di
         f.write("  - 主效应检验：根据正态性选择 ANOVA 或 Friedman 检验\n")
         f.write("  - 事后检验：配对t检验或Wilcoxon Signed-Rank Test + Bonferroni校正\n")
         f.write("  - Bonferroni校正：α = 0.05 / 3 = 0.0167\n")
+        f.write("\n\n")
+        if sanity_text:
+            f.write(sanity_text)
+            f.write("\n")
+
         f.write("=" * 80 + "\n")
 
     print(f"  Statistical results saved to: {txt_path}")
@@ -795,7 +901,8 @@ def analyze_first_valid_entry():
         return
 
     # 加载数据
-    data_by_condition, data_by_task, detailed_data, data_by_participant_condition = load_data()
+    data_by_condition, data_by_task, detailed_data, data_by_participant_condition, sanity_text = load_data()
+
 
     # 检查是否有数据
     if data_by_condition is None or all(len(data_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
@@ -900,7 +1007,8 @@ def analyze_first_valid_entry():
 
     # 保存统计分析结果
     print("\nSaving statistical analysis results...")
-    save_statistical_results(conditions_results, before_after_results, output_dir, timestamp)
+    save_statistical_results(conditions_results, before_after_results, output_dir, timestamp, sanity_text if 'sanity_text' in locals() else "")
+
 
 
 if __name__ == "__main__":
