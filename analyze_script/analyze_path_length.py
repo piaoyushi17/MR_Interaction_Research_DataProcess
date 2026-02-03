@@ -15,12 +15,12 @@ from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, C
 Visualizer.setup_matplotlib()
 
 
-def calculate_path_lengths(df):
+def calculate_path_lengths_for_slider(type_df):
     """
-    计算路径长度：总路径、有效路径、无效路径
+    计算单个SliderType的路径长度：总路径、有效路径、无效路径
 
     Args:
-        df: CSV数据的DataFrame
+        type_df: 某个SliderType的DataFrame
 
     Returns:
         tuple: (total_path, effective_path, ineffective_path)
@@ -29,18 +29,18 @@ def calculate_path_lengths(df):
     effective_path = 0.0
     ineffective_path = 0.0
 
-    for i in range(1, len(df)):
+    for i in range(1, len(type_df)):
         # 当前行和上一行的SliderValue
-        current_value = df['SliderValue'].iloc[i]
-        previous_value = df['SliderValue'].iloc[i-1]
+        current_value = type_df['SliderValue'].iloc[i]
+        previous_value = type_df['SliderValue'].iloc[i-1]
 
         # 移动距离（绝对值）
         movement = abs(current_value - previous_value)
         total_path += movement
 
         # 目标值和范围
-        optimal_value = df['OptimalValue'].iloc[i]
-        range_value = df['RangeValue'].iloc[i]
+        optimal_value = type_df['OptimalValue'].iloc[i]
+        range_value = type_df['RangeValue'].iloc[i]
 
         # 计算上一行和当前行相对于目标的偏差（带符号）
         prev_deviation = previous_value - optimal_value
@@ -51,8 +51,8 @@ def calculate_path_lengths(df):
         curr_abs_deviation = abs(curr_deviation)
 
         # 判断是否在目标区间内
-        prev_in_range = df['IsInRange'].iloc[i-1]
-        curr_in_range = df['IsInRange'].iloc[i]
+        prev_in_range = type_df['IsInRange'].iloc[i-1]
+        curr_in_range = type_df['IsInRange'].iloc[i]
 
         # 判断是朝向目标还是远离目标
         # 朝向目标：绝对偏差减小
@@ -78,14 +78,64 @@ def calculate_path_lengths(df):
     return total_path, effective_path, ineffective_path
 
 
-def load_path_data():
+def analyze_single_csv(file_path):
     """
-    加载所有参与者的路径长度数据
+    分析单个CSV文件，按SliderType分别计算路径长度
+
+    Args:
+        file_path: CSV文件路径
 
     Returns:
-        tuple: (path_by_condition, path_by_handler, detailed_data)
+        list[dict] or None: 每个SliderType的路径长度数据
+    """
+    try:
+        df = pd.read_csv(file_path)
+
+        # 检查必要的列
+        required_cols = ['SliderValue', 'OptimalValue', 'RangeValue', 'IsInRange', 'SliderType']
+        if not all(col in df.columns for col in required_cols):
+            return None
+
+        # 移除最后一行（最后一行只用于统计 PanelDuration，不是实际调节数据）
+        if len(df) > 1:
+            df = df.iloc[:-1].reset_index(drop=True)
+        else:
+            return None
+
+        slider_types = df['SliderType'].dropna().unique()
+        results = []
+
+        for slider_type in slider_types:
+            type_df = df[df['SliderType'] == slider_type].reset_index(drop=True)
+            if len(type_df) < 2:
+                continue
+
+            # 计算该SliderType的路径长度
+            total_path, effective_path, ineffective_path = calculate_path_lengths_for_slider(type_df)
+
+            results.append({
+                'slider_type': slider_type,
+                'total_path': total_path,
+                'effective_path': effective_path,
+                'ineffective_path': ineffective_path
+            })
+
+        return results
+
+    except Exception as e:
+        print(f"  Error analyzing file: {e}")
+        return None
+
+
+def load_path_data():
+    """
+    加载所有参与者的路径长度数据（按SliderType切分）
+
+    Returns:
+        tuple: (path_by_condition, path_by_handler, path_by_slider_type, detailed_data)
                - path_by_condition: {Condition: [(total, effective, ineffective), ...]}
                - path_by_handler: {(Condition, HandlerIndex): [(total, effective, ineffective), ...]}
+               - path_by_slider_type: {(Condition, SliderType): [(total, effective, ineffective), ...]}
                - detailed_data: 详细数据列表用于CSV输出
     """
     data_root = AnalysisConfig.DATA_ROOT
@@ -95,7 +145,7 @@ def load_path_data():
 
     if not participant_folders:
         print("Error: No participant folders (P01, P02, etc.) found in data directory")
-        return None, None, None
+        return None, None, None, None
 
     print(f"Loading path length data...")
     print(f"Found participant folders: {', '.join(participant_folders)}")
@@ -104,6 +154,7 @@ def load_path_data():
     # 存储数据
     path_by_condition = {'C1': [], 'C2': [], 'C3': []}
     path_by_handler = {}
+    path_by_slider_type = {}  # 按(Condition, SliderType)分组
     detailed_data = []  # 用于CSV输出的详细数据
 
     # 遍历每个参与者文件夹
@@ -117,31 +168,23 @@ def load_path_data():
         # 处理每个CSV文件
         for csv_file in csv_files:
             # 提取条件和HandlerIndex
-            condition, handler_index = DataLoader.extract_condition_and_handler_from_filename(csv_file)
+            condition, task, handler_index = DataLoader.extract_condition_task_and_handler_from_filename(csv_file)
 
             if condition is None or handler_index is None:
                 continue
 
-            # 读取CSV文件
+            # 分析CSV文件（按SliderType切分）
             file_path = os.path.join(participant_path, csv_file)
-            try:
-                df = pd.read_csv(file_path)
+            results = analyze_single_csv(file_path)
 
-                # 检查必要的列
-                required_cols = ['SliderValue', 'OptimalValue', 'RangeValue', 'IsInRange']
-                if not all(col in df.columns for col in required_cols):
-                    print(f"  Warning: Required columns not found in {csv_file}")
-                    continue
+            if not results:
+                continue
 
-                # 移除最后一行（最后一行只用于统计 PanelDuration，不是实际调节数据）
-                if len(df) > 1:
-                    df = df.iloc[:-1].reset_index(drop=True)
-                else:
-                    print(f"  Warning: {csv_file} has only one row, skipping")
-                    continue
-
-                # 计算路径长度
-                total_path, effective_path, ineffective_path = calculate_path_lengths(df)
+            for r in results:
+                slider_type = r['slider_type']
+                total_path = r['total_path']
+                effective_path = r['effective_path']
+                ineffective_path = r['ineffective_path']
 
                 # 添加到按Condition分组的列表
                 path_by_condition[condition].append((total_path, effective_path, ineffective_path))
@@ -152,35 +195,49 @@ def load_path_data():
                     path_by_handler[key] = []
                 path_by_handler[key].append((total_path, effective_path, ineffective_path))
 
+                # 添加到按(Condition, SliderType)分组的列表
+                key_st = (condition, slider_type)
+                if key_st not in path_by_slider_type:
+                    path_by_slider_type[key_st] = []
+                path_by_slider_type[key_st].append((total_path, effective_path, ineffective_path))
+
                 # 添加到详细数据列表
                 detailed_data.append({
                     'Participant': participant,
                     'Condition': condition,
+                    'Task': task,
                     'HandlerIndex': handler_index,
+                    'SliderType': slider_type,
                     'File': csv_file,
                     'TotalPath': total_path,
                     'EffectivePath': effective_path,
                     'IneffectivePath': ineffective_path
                 })
 
-            except Exception as e:
-                print(f"  Error reading {csv_file}: {e}")
-
     # 打印统计信息
     print("\n" + "=" * 60)
     print("Path Length Statistics by Condition:")
     for condition in ['C1', 'C2', 'C3']:
-        print(f"  {condition}: {len(path_by_condition[condition])} trials")
+        print(f"  {condition}: {len(path_by_condition[condition])} slider samples")
 
     print("\nPath Length Statistics by Condition & HandlerIndex:")
     for condition in ['C1', 'C2', 'C3']:
         for handler_index in ['H0', 'H1', 'H2']:
             key = (condition, handler_index)
             count = len(path_by_handler.get(key, []))
-            print(f"  {condition}-{handler_index}: {count} trials")
+            print(f"  {condition}-{handler_index}: {count} slider samples")
+
+    print("\nPath Length Statistics by Condition & SliderType:")
+    all_slider_types = sorted(set(st for (c, st) in path_by_slider_type.keys()))
+    for condition in ['C1', 'C2', 'C3']:
+        for slider_type in all_slider_types:
+            key = (condition, slider_type)
+            count = len(path_by_slider_type.get(key, []))
+            if count > 0:
+                print(f"  {condition}-{slider_type}: {count} slider samples")
     print("=" * 60)
 
-    return path_by_condition, path_by_handler, detailed_data
+    return path_by_condition, path_by_handler, path_by_slider_type, detailed_data
 
 
 def plot_path_lengths(path_by_condition, path_by_handler, output_dir, timestamp):
@@ -378,7 +435,7 @@ def analyze_path_lengths():
         return
 
     # 加载路径数据
-    path_by_condition, path_by_handler, detailed_data = load_path_data()
+    path_by_condition, path_by_handler, path_by_slider_type, detailed_data = load_path_data()
 
     # 检查是否有数据
     if path_by_condition is None or all(len(path_by_condition[c]) == 0 for c in ['C1', 'C2', 'C3']):
@@ -412,6 +469,7 @@ def analyze_path_lengths():
         summary_data.append({
             'Condition': condition,
             'HandlerIndex': 'All',
+            'SliderType': 'All',
             'TotalPath_Mean': total_avg,
             'TotalPath_Std': total_std,
             'EffectivePath_Mean': effective_avg,
@@ -440,6 +498,37 @@ def analyze_path_lengths():
             summary_data.append({
                 'Condition': condition,
                 'HandlerIndex': handler_index,
+                'SliderType': 'All',
+                'TotalPath_Mean': total_avg,
+                'TotalPath_Std': total_std,
+                'EffectivePath_Mean': effective_avg,
+                'EffectivePath_Std': effective_std,
+                'IneffectivePath_Mean': ineffective_avg,
+                'IneffectivePath_Std': ineffective_std,
+                'Count': len(path_list)
+            })
+
+    # 按Condition和SliderType汇总
+    all_slider_types = sorted(set(st for (c, st) in path_by_slider_type.keys()))
+    for condition in ['C1', 'C2', 'C3']:
+        for slider_type in all_slider_types:
+            key = (condition, slider_type)
+            path_list = path_by_slider_type.get(key, [])
+            if path_list:
+                total_avg = np.mean([p[0] for p in path_list])
+                effective_avg = np.mean([p[1] for p in path_list])
+                ineffective_avg = np.mean([p[2] for p in path_list])
+                total_std = np.std([p[0] for p in path_list])
+                effective_std = np.std([p[1] for p in path_list])
+                ineffective_std = np.std([p[2] for p in path_list])
+            else:
+                total_avg = effective_avg = ineffective_avg = 0
+                total_std = effective_std = ineffective_std = 0
+
+            summary_data.append({
+                'Condition': condition,
+                'HandlerIndex': 'All',
+                'SliderType': slider_type,
                 'TotalPath_Mean': total_avg,
                 'TotalPath_Std': total_std,
                 'EffectivePath_Mean': effective_avg,
