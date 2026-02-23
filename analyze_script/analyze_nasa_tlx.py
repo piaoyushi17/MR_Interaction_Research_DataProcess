@@ -15,6 +15,52 @@ from scipy.stats import shapiro, f_oneway, friedmanchisquare, wilcoxon
 from analyze_utils import AnalysisConfig, PathManager, DataLoader, CSVExporter, StatisticalAnalyzer
 
 
+def _clean_paired(x, y):
+    """Remove NaN pairs and return float numpy arrays."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    mask = ~(np.isnan(x) | np.isnan(y))
+    return x[mask], y[mask]
+
+
+def _effect_size_r_from_t(t_stat, n):
+    """Convert paired t statistic to r (signed). r = t / sqrt(t^2 + df)."""
+    try:
+        t_stat = float(t_stat)
+        n = int(n)
+    except Exception:
+        return np.nan
+    df = n - 1
+    if df <= 0 or not np.isfinite(t_stat):
+        return np.nan
+    denom = np.sqrt(t_stat * t_stat + df)
+    if denom == 0:
+        return np.nan
+    return t_stat / denom
+
+
+def _effect_size_r_from_wilcoxon_details(details):
+    """Effect size r for Wilcoxon signed-rank via normal approximation z/sqrt(n_used)."""
+    n = int(details.get('n_used', 0) or 0)
+    w_plus = float(details.get('w_plus', np.nan))
+    if n <= 0 or not np.isfinite(w_plus):
+        return np.nan
+    mean_w = n * (n + 1) / 4.0
+    sd_w = np.sqrt(n * (n + 1) * (2 * n + 1) / 24.0)
+    if sd_w == 0:
+        return np.nan
+    z = (w_plus - mean_w) / sd_w
+    return z / np.sqrt(n)
+
+
+def _pairwise_effect_sizes(x, y, zero_method='wilcox'):
+    """Return (r, r_rb) for paired comparison (direction: x - y)."""
+    details = StatisticalAnalyzer.wilcoxon_rank_biserial_details(x, y, zero_method=zero_method)
+    r_rb = details.get('r_rb', np.nan)
+    r = _effect_size_r_from_wilcoxon_details(details)
+    return r, r_rb
+
+
 def analyze_nasa_tlx():
     """
     分析NASA-TLX量表数据，统计各模式的平均分，并进行统计检验
@@ -96,9 +142,6 @@ def analyze_nasa_tlx():
             # 计算6维度的平均分
             record['NASA-TLX平均分'] = np.mean(dim_scores)
             participant_mode_data.append(record)
-
-    # 转换为DataFrame
-    participant_df = pd.DataFrame(participant_mode_data)
 
     # 转换为DataFrame
     participant_df = pd.DataFrame(participant_mode_data)
@@ -244,12 +287,12 @@ def analyze_nasa_tlx():
         }
 
         output = f"\nChi-square统计量 = {chi2_stat:.4f}"
-        output += f"\nKendall\'s W = {kendalls_w:.4f}"
+        output += f"\nKendall's W = {kendalls_w:.4f}"
         output += f"\np值 = {p_value:.6f}"
         output += f"\n结论: {'模式间存在显著差异 (p < 0.05)' if p_value < 0.05 else '模式间无显著差异 (p >= 0.05)'}"
 
         output_txt = f"\nχ²统计量 = {chi2_stat:.4f}"
-        output_txt += f"\nKendall\'s W = {kendalls_w:.4f}"
+        output_txt += f"\nKendall's W = {kendalls_w:.4f}"
         output_txt += f"\np值 = {p_value:.6f}"
         output_txt += f"\n结论: {'模式间存在显著差异 (p < 0.05)' if p_value < 0.05 else '模式间无显著差异 (p ≥ 0.05)'}"
 
@@ -283,34 +326,50 @@ def analyze_nasa_tlx():
     ]
 
     for comp1, comp2, data1, data2 in comparisons:
+        # 清理NaN配剑
+        x, y = _clean_paired(data1, data2)
+
+        r_effect = np.nan
+        r_rb = np.nan
+
         if all_normal:
             # 配对t检验
-            statistic, p_value = stats.ttest_rel(data1, data2)
+            statistic, p_value = stats.ttest_rel(x, y)
             test_name = "Paired t-test"
+            r_effect = _effect_size_r_from_t(statistic, n=len(x))
+            _, r_rb = _pairwise_effect_sizes(x, y, zero_method='wilcox')
         else:
             # Wilcoxon Signed-Rank Test
-            statistic, p_value = wilcoxon(data1, data2)
+            try:
+                statistic, p_value = wilcoxon(x, y)
+            except ValueError:
+                statistic, p_value = np.nan, np.nan
             test_name = "Wilcoxon"
+            r_effect, r_rb = _pairwise_effect_sizes(x, y, zero_method='wilcox')
 
-        is_significant = p_value < alpha_corrected
+        is_significant = (p_value < alpha_corrected) if np.isfinite(p_value) else False
 
         result = {
             '比较': f"{comp1} vs {comp2}",
             '检验方法': test_name,
             '统计量': statistic,
             'p值': p_value,
+            'r效应量': r_effect,
+            'Rank-biserial r': r_rb,
             f'是否显著(alpha={alpha_corrected:.4f})': '是' if is_significant else '否'
         }
         posthoc_results.append(result)
 
         output = f"\n{comp1} vs {comp2}:"
-        output += f"\n  统计量 = {statistic:.4f}"
-        output += f"\n  p值 = {p_value:.6f}"
+        output += f"\n  统计量 = {statistic:.4f}" if np.isfinite(statistic) else f"\n  统计量 = NaN"
+        output += f"\n  p值 = {p_value:.6f}" if np.isfinite(p_value) else f"\n  p值 = NaN"
+        output += f"\n  Rank-biserial r = {r_rb:.4f}" if np.isfinite(r_rb) else f"\n  Rank-biserial r = NaN"
         output += f"\n  结论: {'显著差异 (p < {:.4f})'.format(alpha_corrected) if is_significant else '无显著差异 (p >= {:.4f})'.format(alpha_corrected)}"
 
         output_txt = f"\n{comp1} vs {comp2}:"
-        output_txt += f"\n  统计量 = {statistic:.4f}"
-        output_txt += f"\n  p值 = {p_value:.6f}"
+        output_txt += f"\n  统计量 = {statistic:.4f}" if np.isfinite(statistic) else f"\n  统计量 = NaN"
+        output_txt += f"\n  p值 = {p_value:.6f}" if np.isfinite(p_value) else f"\n  p值 = NaN"
+        output_txt += f"\n  Rank-biserial r = {r_rb:.4f}" if np.isfinite(r_rb) else f"\n  Rank-biserial r = NaN"
         output_txt += f"\n  结论: {'显著差异 (p < {:.4f})'.format(alpha_corrected) if is_significant else '无显著差异 (p ≥ {:.4f})'.format(alpha_corrected)}"
 
         print(output)
@@ -414,8 +473,8 @@ def analyze_nasa_tlx():
                 '是否显著': '是' if p_value < 0.05 else '否'
             })
 
-            output = f"Friedman: Chi2={chi2_stat:.4f}, Kendall\'s W={kendalls_w:.4f}, p={p_value:.6f}"
-            output_txt = f"Friedman: χ²={chi2_stat:.4f}, Kendall\'s W={kendalls_w:.4f}, p={p_value:.6f}"
+            output = f"Friedman: Chi2={chi2_stat:.4f}, Kendall's W={kendalls_w:.4f}, p={p_value:.6f}"
+            output_txt = f"Friedman: χ²={chi2_stat:.4f}, Kendall's W={kendalls_w:.4f}, p={p_value:.6f}"
             conclusion = f"结论: {'模式间存在显著差异 (p < 0.05)' if p_value < 0.05 else '模式间无显著差异 (p ≥ 0.05)'}"
 
         print(output)
@@ -434,14 +493,25 @@ def analyze_nasa_tlx():
         ]
 
         for comp1, comp2, data1, data2 in dim_comparisons:
-            if dim_all_normal:
-                statistic, p_value = stats.ttest_rel(data1, data2)
-                test_name = "Paired t-test"
-            else:
-                statistic, p_value = wilcoxon(data1, data2)
-                test_name = "Wilcoxon"
+            x, y = _clean_paired(data1, data2)
 
-            is_significant = p_value < alpha_corrected
+            r_effect = np.nan
+            r_rb = np.nan
+
+            if dim_all_normal:
+                statistic, p_value = stats.ttest_rel(x, y)
+                test_name = "Paired t-test"
+                r_effect = _effect_size_r_from_t(statistic, n=len(x))
+                _, r_rb = _pairwise_effect_sizes(x, y, zero_method='wilcox')
+            else:
+                try:
+                    statistic, p_value = wilcoxon(x, y)
+                except ValueError:
+                    statistic, p_value = np.nan, np.nan
+                test_name = "Wilcoxon"
+                r_effect, r_rb = _pairwise_effect_sizes(x, y, zero_method='wilcox')
+
+            is_significant = (p_value < alpha_corrected) if np.isfinite(p_value) else False
 
             all_dimension_posthoc.append({
                 '维度': dim_name,
@@ -449,10 +519,17 @@ def analyze_nasa_tlx():
                 '检验方法': test_name,
                 '统计量': statistic,
                 'p值': p_value,
+                'r效应量': r_effect,
+                'Rank-biserial r': r_rb,
                 f'是否显著(alpha={alpha_corrected:.4f})': '是' if is_significant else '否'
             })
 
-            output = f"{comp1} vs {comp2}: 统计量={statistic:.4f}, p={p_value:.6f} ({'显著*' if is_significant else '不显著'})"
+            output = (
+                f"{comp1} vs {comp2}: "
+                f"统计量={statistic:.4f}, p={p_value:.6f}, "
+                f"Rank-biserial r={r_rb:.4f} "
+                f"({'显著*' if is_significant else '不显著'})"
+            )
             print(output)
             txt_lines.append(output)
 
@@ -474,8 +551,8 @@ def analyze_nasa_tlx():
         txt_lines.append("  - 主效应检验：重复测量方差分析 (Repeated Measures ANOVA)")
         txt_lines.append("  - 事后检验：配对t检验 + Bonferroni校正 (α = 0.05/3 = 0.0167)")
     else:
-        txt_lines.append("  - 主效应检验：Friedman Test (非参数)")
-        txt_lines.append("  - 事后检验：Wilcoxon Signed-Rank Test + Bonferroni校正 (α = 0.05/3 = 0.0167)")
+        txt_lines.append("  - 主效应检验：Friedman Test (非参数) (附带效应量 Kendall's W)")
+        txt_lines.append("  - 事后检验：Wilcoxon Signed-Rank Test + Bonferroni校正 (α = 0.05/3 = 0.0167) (附带效应量 Rank-biserial r)")
     txt_lines.append("=" * 70)
 
     # ========== 保存结果 ==========
