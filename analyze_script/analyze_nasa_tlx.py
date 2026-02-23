@@ -12,7 +12,7 @@ import os
 import numpy as np
 from scipy import stats
 from scipy.stats import shapiro, f_oneway, friedmanchisquare, wilcoxon
-from analyze_utils import AnalysisConfig, PathManager, DataLoader, CSVExporter
+from analyze_utils import AnalysisConfig, PathManager, DataLoader, CSVExporter, StatisticalAnalyzer
 
 
 def analyze_nasa_tlx():
@@ -234,18 +234,22 @@ def analyze_nasa_tlx():
     else:
         # 使用Friedman检验
         chi2_stat, p_value = friedmanchisquare(c1_data, c2_data, c3_data)
+        kendalls_w = StatisticalAnalyzer.kendalls_w_from_friedman(chi2_stat, n=len(c1_data), k=3)
         main_effect_result = {
             '检验方法': 'Friedman Test',
             'Chi2统计量': chi2_stat,
+            "Kendall's W": kendalls_w,
             'p值': p_value,
             '是否显著': '是' if p_value < 0.05 else '否'
         }
 
         output = f"\nChi-square统计量 = {chi2_stat:.4f}"
+        output += f"\nKendall\'s W = {kendalls_w:.4f}"
         output += f"\np值 = {p_value:.6f}"
         output += f"\n结论: {'模式间存在显著差异 (p < 0.05)' if p_value < 0.05 else '模式间无显著差异 (p >= 0.05)'}"
 
         output_txt = f"\nχ²统计量 = {chi2_stat:.4f}"
+        output_txt += f"\nKendall\'s W = {kendalls_w:.4f}"
         output_txt += f"\np值 = {p_value:.6f}"
         output_txt += f"\n结论: {'模式间存在显著差异 (p < 0.05)' if p_value < 0.05 else '模式间无显著差异 (p ≥ 0.05)'}"
 
@@ -399,17 +403,19 @@ def analyze_nasa_tlx():
         else:
             # Friedman
             chi2_stat, p_value = friedmanchisquare(c1_dim, c2_dim, c3_dim)
+            kendalls_w = StatisticalAnalyzer.kendalls_w_from_friedman(chi2_stat, n=len(c1_dim), k=3)
             all_dimension_main_effect.append({
                 '维度': dim_name,
                 '检验方法': 'Friedman',
                 'F统计量': None,
                 'Chi2统计量': chi2_stat,
+                "Kendall's W": kendalls_w,
                 'p值': p_value,
                 '是否显著': '是' if p_value < 0.05 else '否'
             })
 
-            output = f"Friedman: Chi2={chi2_stat:.4f}, p={p_value:.6f}"
-            output_txt = f"Friedman: χ²={chi2_stat:.4f}, p={p_value:.6f}"
+            output = f"Friedman: Chi2={chi2_stat:.4f}, Kendall\'s W={kendalls_w:.4f}, p={p_value:.6f}"
+            output_txt = f"Friedman: χ²={chi2_stat:.4f}, Kendall\'s W={kendalls_w:.4f}, p={p_value:.6f}"
             conclusion = f"结论: {'模式间存在显著差异 (p < 0.05)' if p_value < 0.05 else '模式间无显著差异 (p ≥ 0.05)'}"
 
         print(output)
