@@ -288,7 +288,7 @@ def plot_single_chart_three_conditions(trajectories, output_dir, timestamp):
     """
     fig, ax = plt.subplots(1, 1, figsize=(10, 6))
     conditions = ['C1', 'C2', 'C3']
-    condition_labels = ['C1 (Gesture)', 'C2 (Controller)', 'C3 (Dynamic Binding)']
+    condition_labels = ['C1(纯手势)', 'C2(控制器射线)', 'C3(动态绑定)']
     colors = THEME_COLORS[:3]
 
     # 视觉截断参数
@@ -312,18 +312,23 @@ def plot_single_chart_three_conditions(trajectories, output_dir, timestamp):
 
     # 画参考线
     ax.axhspan(-0.025, 0.025, color='green', alpha=0.1, zorder=0,
-               label='Optimal Range (±0.025)')
+               label='“目标”区间 (±0.025)')
     ax.axhline(0, color='green', linestyle='--', alpha=0.5, linewidth=1)
 
     # 美化坐标轴
-    ax.set_xlabel('Time (s)', fontsize=14, fontweight='bold')
-    ax.set_ylabel('Deviation from Target', fontsize=14, fontweight='bold')
+    ax.set_xlabel('单位（秒）', fontsize=14, fontweight='bold')
+    ax.set_ylabel('平均偏差', fontsize=14, fontweight='bold')
     ax.set_xlim(0, X_LIMIT)
     ax.set_ylim(-Y_LIMIT, Y_LIMIT)
     ax.grid(True, linestyle=':', alpha=0.3)
-    ax.legend(loc='upper right', fontsize=11, framealpha=0.9)
+    
+    from matplotlib.patches import Patch
+    handles, labels = ax.get_legend_handles_labels()
+    handles.append(Patch(color='gray', alpha=0.2))
+    labels.append('轨迹上下的浅色区域表示标准差')
+    ax.legend(handles=handles, labels=labels, loc='upper right', fontsize=11, framealpha=0.9)
 
-    plt.title('Slider Adjustment Performance: Comparison Across Conditions',
+    plt.title('滑块宏观轨迹（经归一化处理）',
               fontsize=16, fontweight='bold', pad=15)
     plt.tight_layout()
 
