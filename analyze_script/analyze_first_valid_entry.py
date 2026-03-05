@@ -399,65 +399,39 @@ def plot_horizontal_bars(data_by_participant_condition, data_by_task, output_dir
     """
     绘制水平柱状图
 
-    2x2布局：
-    - 左上：Condition的Time（聚合数据 + SE）
-    - 右上：Condition的Path（聚合数据 + SE）
-    - 左下：Task的Time（原始trial数据）
-    - 右下：Task的Path（原始trial数据）
-
-    每根柱子分为两部分：左边是before（浅色），右边是after（深色）
-    上半部分在before末端和after末端显示标准误SE的error bar
+    只保留左上角的图表
     """
-    fig = plt.figure(figsize=(18, 14))
-
-    # 创建2x2的子图布局
-    ax1 = plt.subplot(2, 2, 1)  # 左上：Condition Time
-    ax2 = plt.subplot(2, 2, 2)  # 右上：Condition Path
-    ax3 = plt.subplot(2, 2, 3)  # 左下：Task Time
-    ax4 = plt.subplot(2, 2, 4)  # 右下：Task Path
+    fig, ax1 = plt.subplots(figsize=(10, 8))
 
     conditions = ['C1', 'C2', 'C3']
-    tasks = ['T1', 'T2', 'T3']
+    condition_labels = {
+        'C1': 'C1(纯手势)',
+        'C2': 'C2(控制器射线)',
+        'C3': 'C3(动态绑定)'
+    }
     colors = THEME_COLORS[:3]
 
-    # ===== 上半部分：按Condition分组（使用聚合数据） =====
-    # 计算每个条件的平均值和标准误SE
+    # ===== 按Condition分组（使用聚合数据） =====
+    # 计算每个条件的平均值
     condition_stats = {}
     for condition in conditions:
         data_list = data_by_participant_condition[condition]
         if data_list:
             n = len(data_list)
             before_time_values = [d[0] for d in data_list]
-            before_path_values = [d[1] for d in data_list]
             after_time_values = [d[2] for d in data_list]
-            after_path_values = [d[3] for d in data_list]
 
             before_time_avg = np.mean(before_time_values)
-            before_path_avg = np.mean(before_path_values)
             after_time_avg = np.mean(after_time_values)
-            after_path_avg = np.mean(after_path_values)
-
-            # 计算标准误 SE = std / sqrt(n)
-            before_time_se = np.std(before_time_values, ddof=1) / np.sqrt(n)
-            before_path_se = np.std(before_path_values, ddof=1) / np.sqrt(n)
-            after_time_se = np.std(after_time_values, ddof=1) / np.sqrt(n)
-            after_path_se = np.std(after_path_values, ddof=1) / np.sqrt(n)
         else:
-            before_time_avg = before_path_avg = after_time_avg = after_path_avg = 0
-            before_time_se = before_path_se = after_time_se = after_path_se = 0
+            before_time_avg = after_time_avg = 0
 
         condition_stats[condition] = {
             'before_time': before_time_avg,
-            'before_path': before_path_avg,
-            'after_time': after_time_avg,
-            'after_path': after_path_avg,
-            'before_time_se': before_time_se,
-            'before_path_se': before_path_se,
-            'after_time_se': after_time_se,
-            'after_path_se': after_path_se
+            'after_time': after_time_avg
         }
 
-    # ===== 左上图(ax1)：Condition的Time =====
+    # ===== 绘制Condition的Time =====
     y_positions_1 = []
     y_labels_1 = []
     bar_height = 0.5
@@ -477,260 +451,57 @@ def plot_horizontal_bars(data_by_participant_condition, data_by_task, output_dir
                 left=stats['before_time'],
                 color=color, alpha=1.0, edgecolor='black', linewidth=1.5)
 
-        # 添加SE error bar：before末端
-        ax1.errorbar(stats['before_time'], y_pos,
-                    xerr=stats['before_time_se'],
-                    fmt='none', color='black', capsize=4, capthick=1.5, elinewidth=1.5)
-        # 添加SE error bar：after末端
-        total_time = stats['before_time'] + stats['after_time']
-        ax1.errorbar(total_time, y_pos,
-                    xerr=stats['after_time_se'],
-                    fmt='none', color='black', capsize=4, capthick=1.5, elinewidth=1.5)
-
         # 在before部分显示数值（黑色）
-        if stats['before_time'] > 0.5:
+        if stats['before_time'] > 0.05:
             ax1.text(stats['before_time']/2, y_pos,
                     f"{stats['before_time']:.2f}s",
                     va='center', ha='center', fontsize=11, fontweight='bold', color='black')
         # 在after部分显示数值（白色）
-        if stats['after_time'] > 0.5:
+        if stats['after_time'] > 0.05:
             ax1.text(stats['before_time'] + stats['after_time']/2, y_pos,
                     f"{stats['after_time']:.2f}s",
                     va='center', ha='center', fontsize=11, fontweight='bold', color='white')
-        # 在柱子末尾显示总值（留出SE空间）
-        ax1.text(total_time + stats['after_time_se'] + 0.1, y_pos,
+        # 在柱子末尾显示总值
+        total_time = stats['before_time'] + stats['after_time']
+        ax1.text(total_time + 0.1, y_pos,
                 f"  {total_time:.2f}s",
                 va='center', ha='left', fontsize=11, fontweight='bold')
 
         y_positions_1.append(y_pos)
-        y_labels_1.append(condition)
+        y_labels_1.append(condition_labels[condition])
 
     ax1.set_yticks(y_positions_1)
     ax1.set_yticklabels(y_labels_1, fontsize=12, fontweight='bold')
-    ax1.set_xlabel('Time (seconds)', fontsize=13, fontweight='bold')
-    ax1.set_title('Time Before/After First Valid Entry by Condition',
+    ax1.set_xlabel('平均时间(单位：秒)', fontsize=13, fontweight='bold')
+    ax1.set_title('主动调节时长',
                   fontsize=14, fontweight='bold', pad=15)
     ax1.grid(axis='x', alpha=0.3, linestyle='--')
     ax1.set_axisbelow(True)
     ax1.invert_yaxis()
-
-    # ===== 右上图(ax2)：Condition的Path =====
-    y_positions_2 = []
-    y_labels_2 = []
-
-    for i, condition in enumerate(conditions):
-        stats = condition_stats[condition]
-        color = colors[i]
-
-        y_pos = i * (bar_height + gap_between_bars)
-
-        # Before部分（浅色）
-        ax2.barh(y_pos, stats['before_path'], bar_height,
-                color=color, alpha=0.5, edgecolor='black', linewidth=1.5)
-        # After部分（深色）
-        ax2.barh(y_pos, stats['after_path'], bar_height,
-                left=stats['before_path'],
-                color=color, alpha=1.0, edgecolor='black', linewidth=1.5)
-
-        # 添加SE error bar：before末端
-        ax2.errorbar(stats['before_path'], y_pos,
-                    xerr=stats['before_path_se'],
-                    fmt='none', color='black', capsize=4, capthick=1.5, elinewidth=1.5)
-        # 添加SE error bar：after末端
-        total_path = stats['before_path'] + stats['after_path']
-        ax2.errorbar(total_path, y_pos,
-                    xerr=stats['after_path_se'],
-                    fmt='none', color='black', capsize=4, capthick=1.5, elinewidth=1.5)
-
-        # 在before部分显示数值（黑色）
-        if stats['before_path'] > 0.05:
-            ax2.text(stats['before_path']/2, y_pos,
-                    f"{stats['before_path']:.2f}",
-                    va='center', ha='center', fontsize=11, fontweight='bold', color='black')
-        # 在after部分显示数值（白色）
-        if stats['after_path'] > 0.05:
-            ax2.text(stats['before_path'] + stats['after_path']/2, y_pos,
-                    f"{stats['after_path']:.2f}",
-                    va='center', ha='center', fontsize=11, fontweight='bold', color='white')
-        # 在柱子末尾显示总值（留出SE空间）
-        ax2.text(total_path + stats['after_path_se'] + 0.01, y_pos,
-                f"  {total_path:.2f}",
-                va='center', ha='left', fontsize=11, fontweight='bold')
-
-        y_positions_2.append(y_pos)
-        y_labels_2.append(condition)
-
-    ax2.set_yticks(y_positions_2)
-    ax2.set_yticklabels(y_labels_2, fontsize=12, fontweight='bold')
-    ax2.set_xlabel('Path Length (slider units)', fontsize=13, fontweight='bold')
-    ax2.set_title('Path Length Before/After First Valid Entry by Condition',
-                  fontsize=14, fontweight='bold', pad=15)
-    ax2.grid(axis='x', alpha=0.3, linestyle='--')
-    ax2.set_axisbelow(True)
-    ax2.invert_yaxis()
-
-    # ===== 下半部分：按Condition和Task分组 =====
-    # 计算每个条件-Task组合的平均值
-    task_stats = {}
-    for condition in conditions:
-        for task in tasks:
-            key = (condition, task)
-            data_list = data_by_task.get(key, [])
-            if data_list:
-                before_time_avg = np.mean([d[0] for d in data_list])
-                before_path_avg = np.mean([d[1] for d in data_list])
-                after_time_avg = np.mean([d[2] for d in data_list])
-                after_path_avg = np.mean([d[3] for d in data_list])
-            else:
-                before_time_avg = before_path_avg = after_time_avg = after_path_avg = 0
-
-            task_stats[key] = {
-                'before_time': before_time_avg,
-                'before_path': before_path_avg,
-                'after_time': after_time_avg,
-                'after_path': after_path_avg
-            }
-
-    # ===== 左下图(ax3)：Task的Time =====
-    y_positions_3 = []
-    y_labels_3 = []
-    bar_height_3 = 0.25
-    gap_between_bars_3 = 0.08
-    gap_between_tasks = 0.5
-
-    current_y = 0
-    for task in tasks:
-        # 绘制该Task下所有Condition的Time柱（C1/C2/C3并列）
-        for i, condition in enumerate(conditions):
-            key = (condition, task)
-            stats = task_stats.get(key, {'before_time': 0, 'before_path': 0,
-                                         'after_time': 0, 'after_path': 0})
-            color = colors[i]
-
-            y_pos = current_y + i * (bar_height_3 + gap_between_bars_3)
-
-            # Before部分（浅色）
-            ax3.barh(y_pos, stats['before_time'], bar_height_3,
-                    color=color, alpha=0.5, edgecolor='black', linewidth=1.2)
-            # After部分（深色）
-            ax3.barh(y_pos, stats['after_time'], bar_height_3,
-                    left=stats['before_time'],
-                    color=color, alpha=1.0, edgecolor='black', linewidth=1.2)
-
-            # 在before部分显示数值（黑色）
-            if stats['before_time'] > 0.5:
-                ax3.text(stats['before_time']/2, y_pos,
-                        f"{stats['before_time']:.1f}s",
-                        va='center', ha='center', fontsize=9, fontweight='bold', color='black')
-            # 在after部分显示数值（白色）
-            if stats['after_time'] > 0.5:
-                ax3.text(stats['before_time'] + stats['after_time']/2, y_pos,
-                        f"{stats['after_time']:.1f}s",
-                        va='center', ha='center', fontsize=9, fontweight='bold', color='white')
-            # 在柱子末尾显示总值
-            total_time = stats['before_time'] + stats['after_time']
-            if total_time > 0.1:
-                ax3.text(total_time, y_pos,
-                        f"  {total_time:.1f}s",
-                        va='center', ha='left', fontsize=9, fontweight='bold')
-
-            y_positions_3.append(y_pos)
-            y_labels_3.append(f'{condition}-{task}')
-
-        # 更新current_y到下一个Task
-        current_y += len(conditions) * (bar_height_3 + gap_between_bars_3) + gap_between_tasks
-
-    ax3.set_yticks(y_positions_3)
-    ax3.set_yticklabels(y_labels_3, fontsize=10)
-    ax3.set_xlabel('Time (seconds)', fontsize=13, fontweight='bold')
-    ax3.set_title('Time Before/After First Valid Entry by Task',
-                  fontsize=14, fontweight='bold', pad=15)
-    ax3.grid(axis='x', alpha=0.3, linestyle='--')
-    ax3.set_axisbelow(True)
-    ax3.invert_yaxis()
-
-    # ===== 右下图(ax4)：Task的Path =====
-    y_positions_4 = []
-    y_labels_4 = []
-
-    current_y = 0
-    for task in tasks:
-        # 绘制该Task下所有Condition的Path柱（C1/C2/C3并列）
-        for i, condition in enumerate(conditions):
-            key = (condition, task)
-            stats = task_stats.get(key, {'before_time': 0, 'before_path': 0,
-                                         'after_time': 0, 'after_path': 0})
-            color = colors[i]
-
-            y_pos = current_y + i * (bar_height_3 + gap_between_bars_3)
-
-            # Before部分（浅色）
-            ax4.barh(y_pos, stats['before_path'], bar_height_3,
-                    color=color, alpha=0.5, edgecolor='black', linewidth=1.2)
-            # After部分（深色）
-            ax4.barh(y_pos, stats['after_path'], bar_height_3,
-                    left=stats['before_path'],
-                    color=color, alpha=1.0, edgecolor='black', linewidth=1.2)
-
-            # 在before部分显示数值（黑色）
-            if stats['before_path'] > 0.05:
-                ax4.text(stats['before_path']/2, y_pos,
-                        f"{stats['before_path']:.2f}",
-                        va='center', ha='center', fontsize=9, fontweight='bold', color='black')
-            # 在after部分显示数值（白色）
-            if stats['after_path'] > 0.05:
-                ax4.text(stats['before_path'] + stats['after_path']/2, y_pos,
-                        f"{stats['after_path']:.2f}",
-                        va='center', ha='center', fontsize=9, fontweight='bold', color='white')
-            # 在柱子末尾显示总值
-            total_path = stats['before_path'] + stats['after_path']
-            if total_path > 0.01:
-                ax4.text(total_path, y_pos,
-                        f"  {total_path:.2f}",
-                        va='center', ha='left', fontsize=9, fontweight='bold')
-
-            y_positions_4.append(y_pos)
-            y_labels_4.append(f'{condition}-{task}')
-
-        # 更新current_y到下一个Task
-        current_y += len(conditions) * (bar_height_3 + gap_between_bars_3) + gap_between_tasks
-
-    ax4.set_yticks(y_positions_4)
-    ax4.set_yticklabels(y_labels_4, fontsize=10)
-    ax4.set_xlabel('Path Length (slider units)', fontsize=13, fontweight='bold')
-    ax4.set_title('Path Length Before/After First Valid Entry by Task',
-                  fontsize=14, fontweight='bold', pad=15)
-    ax4.grid(axis='x', alpha=0.3, linestyle='--')
-    ax4.set_axisbelow(True)
-    ax4.invert_yaxis()
+    
+    # 增加图表上方的空间，以防图例遮挡第一根柱子（C1）
+    bottom, top = ax1.get_ylim()
+    ax1.set_ylim(bottom + 0.1, top - 0.5)
 
     # 添加图例
     from matplotlib.patches import Patch
     legend_elements = [
-        Patch(facecolor='gray', alpha=0.5, edgecolor='black', label='Before (light)'),
-        Patch(facecolor='gray', alpha=1.0, edgecolor='black', label='After (dark)')
+        Patch(facecolor='gray', alpha=0.5, edgecolor='black', label='左部分为进入目标区间前'),
+        Patch(facecolor='gray', alpha=1.0, edgecolor='black', label='右部分为进入目标区间后')
     ]
     ax1.legend(handles=legend_elements, fontsize=10, loc='upper right')
-    ax2.legend(handles=legend_elements, fontsize=10, loc='upper right')
-    ax3.legend(handles=legend_elements, fontsize=10, loc='upper right')
-    ax4.legend(handles=legend_elements, fontsize=10, loc='upper right')
 
-    # 统一上下图表的X轴刻度
-    # 左侧：Time刻度统一
-    time_xlim_max = max(ax1.get_xlim()[1], ax3.get_xlim()[1])
-    ax1.set_xlim(0, time_xlim_max)
-    ax3.set_xlim(0, time_xlim_max)
-
-    # 右侧：Path刻度统一
-    path_xlim_max = max(ax2.get_xlim()[1], ax4.get_xlim()[1])
-    ax2.set_xlim(0, path_xlim_max)
-    ax4.set_xlim(0, path_xlim_max)
+    # 统一增加一点x轴空间
+    max_total = max((condition_stats[c]['before_time'] + condition_stats[c]['after_time'] for c in conditions), default=0)
+    if max_total > 0:
+        ax1.set_xlim(0, max_total * 1.15)
 
     plt.tight_layout()
 
     # 保存图表
     output_file = os.path.join(output_dir, f"first_valid_entry_{timestamp}.png")
     Visualizer.save_figure(output_file, dpi=300)
+
 
 
 def analyze_conditions_total(data_by_participant_condition, alpha=0.05):
