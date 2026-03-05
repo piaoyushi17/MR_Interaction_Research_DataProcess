@@ -105,12 +105,20 @@ def create_visualization(summary_df, output_dir, file_prefix):
         Patch(facecolor='gray', edgecolor='black', label='阶段3: 确认提交')
     ]
 
+    # 定义条件显示标签
+    condition_labels = {
+        'C1': 'C1(纯手势)',
+        'C2': 'C2(控制器射线)',
+        'C3': 'C3(动态绑定)'
+    }
+    display_labels = [condition_labels.get(c, c) for c in conditions]
+
     ax1.set_xlabel('输入条件', fontsize=14, fontweight='bold')
     ax1.set_ylabel('平均时长(单位：秒)', fontsize=14, fontweight='bold')
     ax1.set_title('面板完成时长',
                   fontsize=16, fontweight='bold', pad=20)
     ax1.set_xticks(x_pos)
-    ax1.set_xticklabels(conditions)
+    ax1.set_xticklabels(display_labels)
     ax1.legend(handles=legend_elements, fontsize=9, loc='upper right')
     ax1.grid(axis='y', alpha=0.3, linestyle='--')
     ax1.set_axisbelow(True)
@@ -155,14 +163,14 @@ def create_visualization(summary_df, output_dir, file_prefix):
                 ax2.bar(x_pos, non_intensity, bar_width, bottom=s1+intensity,
                        color=normal_color, alpha=0.9, edgecolor='black', linewidth=1.5)
 
-                # 在Intensity和Non-Intensity之间画虚线（带背景色）
+                # 在Intensity和Non-Intensity之间盖住黑色边框，画出黑色虚线
                 if intensity > 0 and non_intensity > 0:
                     divider_y = s1 + intensity
-                    # 先画一条浅色背景线
-                    ax2.plot([x_pos - bar_width/2, x_pos + bar_width/2],
+                    # 先使用主题色绘制实线，遮挡堆叠柱状图产生的连续黑色边框
+                    ax2.plot([x_pos - bar_width/2 + 0.01, x_pos + bar_width/2 - 0.01],
                             [divider_y, divider_y],
-                            color='white', linestyle='-', linewidth=2.5, alpha=0.9, zorder=10)
-                    # 再画一条黑色虚线
+                            color=normal_color, linestyle='-', linewidth=2.0, zorder=10)
+                    # 再绘制黑色虚线
                     ax2.plot([x_pos - bar_width/2, x_pos + bar_width/2],
                             [divider_y, divider_y],
                             color='black', linestyle='--', linewidth=1.2, alpha=0.8, zorder=11)
@@ -205,10 +213,11 @@ def create_visualization(summary_df, output_dir, file_prefix):
                         f'{total:.2f}s',
                         ha='center', va='bottom', fontsize=8, fontweight='bold')
 
-    # 添加HandlerIndex标签（手动创建图例）
-    from matplotlib.patches import Patch
-    legend_elements = [Patch(facecolor='gray', alpha=0.8, edgecolor='black',
-                            label=handler_index) for handler_index in handler_indices]
+    # 添加图表说明文字
+    explanation_text = "每个条件下的3个柱形图代表对应的灯光轮次\n虚线以下代表Intensity滑块，虚线以上代表其他类型滑块"
+    props = dict(boxstyle='round', facecolor='white', alpha=0.8, edgecolor='lightgray')
+    ax2.text(0.98, 0.98, explanation_text, transform=ax2.transAxes, fontsize=10,
+             verticalalignment='top', horizontalalignment='right', bbox=props)
 
     # 设置图表属性
     ax2.set_xlabel('输入条件', fontsize=14, fontweight='bold')
@@ -216,8 +225,7 @@ def create_visualization(summary_df, output_dir, file_prefix):
     ax2.set_title('面板完成时长(按灯光轮次)',
                   fontsize=16, fontweight='bold', pad=20)
     ax2.set_xticks(x + bar_width)
-    ax2.set_xticklabels(conditions, fontsize=12)
-    ax2.legend(handles=legend_elements, title='HandlerIndex', fontsize=11, title_fontsize=12)
+    ax2.set_xticklabels(display_labels, fontsize=12)
     ax2.grid(axis='y', alpha=0.3, linestyle='--')
     ax2.set_axisbelow(True)
 
