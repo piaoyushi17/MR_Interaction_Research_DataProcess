@@ -17,6 +17,9 @@ import os
 import pandas as pd
 import numpy as np
 import sys
+import matplotlib.pyplot as plt
+from config import THEME_COLORS
+
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from analyze_utils import AnalysisConfig, PathManager, DataLoader, Visualizer, CSVExporter
 
@@ -336,6 +339,142 @@ def _write_desc_stats(f, name_cn, metric_key, df, by_condition=True):
         f.write(f"Overall: N={len(vals)}, mean={vals.mean():.6f}, std={vals.std(ddof=1) if len(vals)>1 else 0:.6f}, median={vals.median():.6f}, min={vals.min():.6f}, max={vals.max():.6f}\n")
 
 
+def plot_out_of_range_time(metrics, output_dir, timestamp):
+    """
+    绘制各条件的区间外累计时长横向柱形图，带有标准误(SE)误差线
+    """
+    if 'OutOfRangeTime' not in metrics:
+        return
+
+    data = metrics['OutOfRangeTime']['data']
+    conditions = ['C1', 'C2', 'C3']
+    condition_labels = {
+        'C1': 'C1(纯手势)',
+        'C2': 'C2(控制器射线)',
+        'C3': 'C3(动态绑定)'
+    }
+
+    colors = THEME_COLORS[:3]
+
+    fig, ax1 = plt.subplots(figsize=(10, 8))
+
+    y_positions = []
+    y_labels = []
+    bar_height = 0.5
+    gap_between_bars = 0.15
+
+    for i, condition in enumerate(conditions):
+        vals = data.get(condition, [])
+        if not vals:
+            mean_val = 0
+            err_val = 0
+        else:
+            mean_val = np.mean(vals)
+            # 计算标准误(SE)用于误差线
+            err_val = np.std(vals, ddof=1) / np.sqrt(len(vals)) if len(vals) > 1 else 0
+
+        color = colors[i]
+        y_pos = i * (bar_height + gap_between_bars)
+
+        # 绘制带误差线的横向柱形图
+        ax1.barh(y_pos, mean_val, height=bar_height, color=color, alpha=0.8, edgecolor='black', linewidth=1.5, xerr=err_val, capsize=8, error_kw={'elinewidth': 1.5, 'capthick': 1.5})
+
+        # 显示数值标签
+        if mean_val > 0.01:
+            ax1.text(mean_val / 2, y_pos, f"{mean_val:.2f}s", va='center', ha='center', fontsize=11, fontweight='bold', color='black')
+
+        y_positions.append(y_pos)
+        y_labels.append(condition_labels[condition])
+
+    ax1.set_yticks(y_positions)
+    ax1.set_yticklabels(y_labels, fontsize=12, fontweight='bold')
+    ax1.set_xlabel('平均时间(单位：秒)', fontsize=13, fontweight='bold')
+    ax1.set_title('区间外累计时长', fontsize=14, fontweight='bold', pad=15)
+    ax1.grid(axis='x', alpha=0.3, linestyle='--')
+    ax1.set_axisbelow(True)
+    ax1.invert_yaxis()
+
+    max_val = max(
+        [(np.mean(data.get(c, [0])) + (np.std(data.get(c, [0]), ddof=1) / np.sqrt(len(data.get(c, [0]))) if len(data.get(c, [0])) > 1 else 0)) for c in conditions],
+        default=0
+    )
+    if max_val > 0:
+        ax1.set_xlim(0, max_val * 1.15)
+
+    plt.tight_layout()
+
+    output_file = os.path.join(output_dir, f"out_of_range_time_{timestamp}.png")
+    Visualizer.save_figure(output_file, dpi=300)
+
+
+def plot_max_deviation(metrics, output_dir, timestamp):
+    """
+    绘制各条件的最大越界幅度横向柱形图，带有标准误(SE)误差线
+    """
+    if 'MaxDeviation' not in metrics:
+        return
+
+    data = metrics['MaxDeviation']['data']
+    conditions = ['C1', 'C2', 'C3']
+    condition_labels = {
+        'C1': 'C1(纯手势)',
+        'C2': 'C2(控制器射线)',
+        'C3': 'C3(动态绑定)'
+    }
+
+    colors = THEME_COLORS[:3]
+
+    fig, ax1 = plt.subplots(figsize=(10, 8))
+
+    y_positions = []
+    y_labels = []
+    bar_height = 0.5
+    gap_between_bars = 0.15
+
+    for i, condition in enumerate(conditions):
+        vals = data.get(condition, [])
+        if not vals:
+            mean_val = 0
+            err_val = 0
+        else:
+            mean_val = np.mean(vals)
+            # 计算标准误(SE)用于误差线
+            err_val = np.std(vals, ddof=1) / np.sqrt(len(vals)) if len(vals) > 1 else 0
+
+        color = colors[i]
+        y_pos = i * (bar_height + gap_between_bars)
+
+        # 绘制带误差线的横向柱形图
+        ax1.barh(y_pos, mean_val, height=bar_height, color=color, alpha=0.8, edgecolor='black', linewidth=1.5, xerr=err_val, capsize=8, error_kw={'elinewidth': 1.5, 'capthick': 1.5})
+
+        # 显示数值标签
+        if mean_val > 0.001:
+            ax1.text(mean_val / 2, y_pos, f"{mean_val:.3f}", va='center', ha='center', fontsize=11, fontweight='bold', color='black')
+
+        y_positions.append(y_pos)
+        y_labels.append(condition_labels[condition])
+
+    ax1.set_yticks(y_positions)
+    ax1.set_yticklabels(y_labels, fontsize=12, fontweight='bold')
+    ax1.set_xlabel('平均最大越界幅度', fontsize=13, fontweight='bold')
+    ax1.set_title('最大越界幅度', fontsize=14, fontweight='bold', pad=15)
+    ax1.grid(axis='x', alpha=0.3, linestyle='--')
+    ax1.set_axisbelow(True)
+    ax1.invert_yaxis()
+
+    max_val = max(
+        [(np.mean(data.get(c, [0])) + (np.std(data.get(c, [0]), ddof=1) / np.sqrt(len(data.get(c, [0]))) if len(data.get(c, [0])) > 1 else 0)) for c in conditions],
+        default=0
+    )
+    if max_val > 0:
+        ax1.set_xlim(0, max_val * 1.15)
+
+    plt.tight_layout()
+
+    output_file = os.path.join(output_dir, f"max_deviation_{timestamp}.png")
+    Visualizer.save_figure(output_file, dpi=300)
+
+
 def save_results(df_detailed, metrics, succ_table, output_dir, timestamp):
     print("\nSaving detailed CSV...")
     detailed_csv_path = os.path.join(output_dir, f"reentry_count_{timestamp}_detailed.csv")
@@ -443,6 +582,9 @@ def save_results(df_detailed, metrics, succ_table, output_dir, timestamp):
             final_in = int(sub['FinalInRange'].sum())
             f.write(f"{c}: slider总数={total}, HasFirstValid=True={has_first}, FinalInRange=True={final_in}\n")
 
+    print("\nGenerating visualization chart...")
+    plot_out_of_range_time(metrics, output_dir, timestamp)
+    plot_max_deviation(metrics, output_dir, timestamp)
 
     print(f"  Detailed CSV saved to: {detailed_csv_path}")
     print(f"  Summary CSV saved to: {summary_csv_path}")
