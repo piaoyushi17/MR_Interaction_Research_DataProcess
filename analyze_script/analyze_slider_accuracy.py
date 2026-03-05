@@ -277,6 +277,17 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
     # 颜色映射（从配置文件读取）
     colors = THEME_COLORS
 
+    # 中文字体设置
+    plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei']
+    plt.rcParams['axes.unicode_minus'] = False
+
+    # 条件标签映射
+    condition_labels = {
+        'C1': 'C1(纯手势)',
+        'C2': 'C2(控制器射线)',
+        'C3': 'C3(动态绑定)'
+    }
+
     # ===== 左图：所有条件在同一圆心 =====
     ax_combined = fig.add_subplot(141, projection='polar')
 
@@ -284,7 +295,7 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
     circle_theta = np.linspace(0, 2 * np.pi, 100)
     reference_r = np.full(100, 0.025)
     ax_combined.plot(circle_theta, reference_r, color='gray', linestyle='--',
-                    linewidth=1.5, alpha=0.7, label='Target (0.025)', zorder=1)
+                    linewidth=1.5, alpha=0.7, label='目标区间范围', zorder=1)
 
     # 统计所有条件的圈内外点数
     total_inside = 0
@@ -307,29 +318,29 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
         r = errors
 
         # 绘制螺旋线
-        ax_combined.plot(theta, r, 'o-', label=condition, color=colors[idx],
+        cond_label = condition_labels.get(condition, condition)
+        ax_combined.plot(theta, r, 'o-', label=cond_label, color=colors[idx],
                         linewidth=2, markersize=6, alpha=0.7, zorder=2)
 
-        # 标注最远的点
-        max_idx = np.argmax(errors)
-        max_val = errors[max_idx]
-        max_theta = theta[max_idx]
-        ax_combined.text(max_theta, max_val, f'{max_val:.4f}',
-                        fontsize=9, ha='left', va='bottom',
-                        color=colors[idx], fontweight='bold')
+        # 标注最远的点 (应要求不再写数字)
+        # max_idx = np.argmax(errors)
+        # max_val = errors[max_idx]
+        # max_theta = theta[max_idx]
+        # ax_combined.text(max_theta, max_val, f'{max_val:.4f}',
+        #                 fontsize=9, ha='left', va='bottom',
+        #                 color=colors[idx], fontweight='bold')
 
     # 移除角度标签和径向圆圈
     ax_combined.set_xticklabels([])
     ax_combined.set_yticklabels([])
     ax_combined.grid(False)
 
-    ax_combined.set_title('All Conditions',
-                          fontsize=14, fontweight='bold', pad=20)
-    ax_combined.legend(loc='upper right', bbox_to_anchor=(1.2, 1.1), fontsize=11)
+    ax_combined.set_title('所有条件',
+                          fontsize=15, fontweight='bold', pad=20)
 
     # 在图下方添加统计信息
-    ax_combined.text(0.5, -0.15, f'Inside: {total_inside} | Outside: {total_outside}',
-                    transform=ax_combined.transAxes, fontsize=11, ha='center',
+    ax_combined.text(0.5, -0.15, f'目标区间内: {total_inside} | 外: {total_outside}',
+                    transform=ax_combined.transAxes, fontsize=12, ha='center',
                     fontweight='bold', bbox=dict(boxstyle='round,pad=0.5',
                     facecolor='lightgray', alpha=0.5))
 
@@ -360,17 +371,17 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
         # 绘制0.025参考圆（灰色虚线）
         reference_r = np.full(100, 0.025)
         ax.plot(circle_theta, reference_r, color='gray', linestyle='--',
-               linewidth=1.5, alpha=0.7, label='Target (0.025)')
+               linewidth=1.5, alpha=0.7, label='目标区间范围')
 
         # 绘制螺旋线
         ax.plot(theta, r, 'o-', color=colors[idx], linewidth=2, markersize=6, alpha=0.8)
 
-        # 标注最远的点
+        # 标注最远的点 (应要求恢复右侧三个圆圈的数字)
         max_idx = np.argmax(errors)
         max_val = errors[max_idx]
         max_theta = theta[max_idx]
         ax.text(max_theta, max_val, f'{max_val:.4f}',
-                fontsize=9, ha='left', va='bottom',
+                fontsize=12, ha='left', va='bottom',
                 color=colors[idx], fontweight='bold')
 
         # 移除角度标签和径向圆圈
@@ -381,15 +392,20 @@ def create_spiral_visualization(results_df, output_dir, file_prefix, suffix=""):
         # 统一比例尺
         ax.set_ylim(0, max_radius_overall)
 
-        ax.set_title(f'{condition}', fontsize=14, fontweight='bold', pad=15)
+        cond_label = condition_labels.get(condition, condition)
+        ax.set_title(f'{cond_label}', fontsize=15, fontweight='bold', pad=15)
 
         # 在图下方添加统计信息
-        ax.text(0.5, -0.15, f'Inside: {inside} | Outside: {outside}',
-                transform=ax.transAxes, fontsize=11, ha='center',
+        ax.text(0.5, -0.15, f'目标区间内: {inside} | 外: {outside}',
+                transform=ax.transAxes, fontsize=12, ha='center',
                 fontweight='bold', bbox=dict(boxstyle='round,pad=0.5',
-                facecolor='lightgray', alpha=0.5))
+                facecolor=colors[idx], alpha=0.3))
 
     plt.tight_layout()
+
+    # 将图表说明（图例）放在图片右上角
+    handles, labels = ax_combined.get_legend_handles_labels()
+    fig.legend(handles, labels, loc='upper right', bbox_to_anchor=(0.99, 0.99), fontsize=11)
 
     # 保存图表
     png_filename = f"{file_prefix}{suffix}.png"
