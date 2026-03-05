@@ -100,14 +100,14 @@ def create_visualization(summary_df, output_dir, file_prefix):
     # 创建图例（使用通用的颜色块）
     from matplotlib.patches import Patch
     legend_elements = [
-        Patch(facecolor='lightgray', edgecolor='black', label='Stage 1: Init to First Slider Change'),
-        Patch(facecolor='gray', edgecolor='black', label='Stage 2: Slider Adjustment'),
-        Patch(facecolor='darkgray', edgecolor='black', label='Stage 3: Final Confirmation')
+        Patch(facecolor='lightgray', edgecolor='black', label='阶段1: 滑块首次变化前'),
+        Patch(facecolor='darkgray', edgecolor='black', label='阶段2: 滑块调节'),
+        Patch(facecolor='gray', edgecolor='black', label='阶段3: 确认提交')
     ]
 
-    ax1.set_xlabel('Condition', fontsize=14, fontweight='bold')
-    ax1.set_ylabel('Average PanelDuration (seconds)', fontsize=14, fontweight='bold')
-    ax1.set_title('Average PanelDuration by Condition (3 Stages)',
+    ax1.set_xlabel('输入条件', fontsize=14, fontweight='bold')
+    ax1.set_ylabel('平均时长(单位：秒)', fontsize=14, fontweight='bold')
+    ax1.set_title('面板完成时长',
                   fontsize=16, fontweight='bold', pad=20)
     ax1.set_xticks(x_pos)
     ax1.set_xticklabels(conditions)
@@ -211,9 +211,9 @@ def create_visualization(summary_df, output_dir, file_prefix):
                             label=handler_index) for handler_index in handler_indices]
 
     # 设置图表属性
-    ax2.set_xlabel('Condition', fontsize=14, fontweight='bold')
-    ax2.set_ylabel('Average PanelDuration (seconds)', fontsize=14, fontweight='bold')
-    ax2.set_title('Average PanelDuration by Condition and HandlerIndex (3 Stages)',
+    ax2.set_xlabel('输入条件', fontsize=14, fontweight='bold')
+    ax2.set_ylabel('平均时长(单位：秒)', fontsize=14, fontweight='bold')
+    ax2.set_title('面板完成时长(按灯光轮次)',
                   fontsize=16, fontweight='bold', pad=20)
     ax2.set_xticks(x + bar_width)
     ax2.set_xticklabels(conditions, fontsize=12)
